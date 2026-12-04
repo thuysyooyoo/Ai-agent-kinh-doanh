@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 34
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 11844:2017
+TÊN TIÊU CHUẨN: Đèn LED - Hiệu suất năng lượng
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho bóng đèn LED có balát lắp liền (đầu E27, B22) và bóng đèn LED hai đầu dùng thay thế bóng huỳnh quang ống công suất đến 60W, điện áp không quá 250V.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Các module LED đơn lẻ.
+• Đèn LED chiếu sáng công nghiệp nặng, đèn trang trí dây.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Quy định hiệu suất phát quang tối thiểu (lm/W).
+• Phương pháp đo công suất điện tiêu thụ thực tế và so sánh hiệu năng sử dụng.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 19:2025/BKHCN
+
+====================================================================================================

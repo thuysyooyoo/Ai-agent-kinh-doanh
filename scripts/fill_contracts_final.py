@@ -74,10 +74,10 @@ def fill_hdtm():
     print(f"  [OK] Đã xuất file HĐTM: HOP_DONG_THUONG_MAI_PhuongMai_2026_Final.docx")
 
 # ─────────────────────────────────────────────────────────────────────────────
-#  2. HỢP ĐỒNG ỦY THÁC GOM CONTAINER LCL
+#  2. HỢP ĐỒNG ỦY THÁC (Bản 30.10.2026)
 # ─────────────────────────────────────────────────────────────────────────────
 def fill_hdut():
-    src_path = os.path.join(TEMPLATE_DIR, "3. HỢP ĐỒNG ỦY THÁC GOM CONT.docx")
+    src_path = os.path.join(TEMPLATE_DIR, "3. HỢP ĐỒNG ỦY THÁC 30.10.2026.docx")
     dst_path = os.path.join(OUTPUT_DIR, "HOP_DONG_UY_THAC_GOM_CONT_PhuongMai_2026_Final.docx")
     
     if not os.path.exists(src_path):
@@ -128,7 +128,7 @@ def fill_hdut():
             
     if not found_eff:
         # Fallback về index nếu không tìm thấy chuỗi
-        set_para_text(doc.paragraphs[94], "7.3. Hợp đồng này có hiệu lực từ ngày 29 tháng 05 năm 2026 đến ngày 29 tháng 05 năm 2027")
+        set_para_text(doc.paragraphs[115], "7.3. Hợp đồng này có hiệu lực từ ngày 29 tháng 05 năm 2026 đến ngày 29 tháng 05 năm 2027")
 
     doc.save(dst_path)
     print(f"  [OK] Đã xuất file HĐUT: HOP_DONG_UY_THAC_GOM_CONT_PhuongMai_2026_Final.docx")

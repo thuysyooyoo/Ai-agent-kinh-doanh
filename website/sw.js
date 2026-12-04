@@ -1,10 +1,13 @@
-const CACHE_NAME = 'eureka-vault-v8';
+const CACHE_NAME = 'eureka-vault-v14';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
+  './supabase.min.js',
   './vault.data.js',
   './vault-gate.js',
+  './xlsx.full.min.js',
+  './html-docx.js',
   './logo.jpg',
   './img_lcl.png',
   './img_fcl.png',

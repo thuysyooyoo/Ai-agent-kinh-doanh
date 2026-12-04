@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 70
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7652:2007
+TÊN TIÊU CHUẨN: Phương tiện bảo vệ chân - Giày ủng an toàn
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định phương pháp chiết tách dung môi hữu cơ (Trichloroethylene / Dichloromethane) để xác định tỷ lệ phần trăm hàm lượng nhựa đường thực tế (Pb) trong mẫu bê tông nhựa tươi hoặc mẫu khoan từ mặt đường.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Phân tích hàm lượng polyme hòa tan trong nước.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Chiết tách ly tâm gia nhiệt: Chiết ly tâm 3.000 vòng/phút bằng dung môi hữu cơ.
+• Sai lệch hàm lượng nhựa nghiệm thu: Hàm lượng nhựa thực tế chiết tách không sai lệch quá ± 0.3% so với thiết kế phối trộn (Nhựa_opt).
+• An toàn thí nghiệm: Phải thao tác trong tủ hút khí độc tránh hơi dung môi Trichloroethylene.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 36:2019/BLĐTBXH
+
+====================================================================================================

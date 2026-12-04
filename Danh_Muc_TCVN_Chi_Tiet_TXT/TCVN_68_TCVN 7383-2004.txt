@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 68
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7383:2004
+TÊN TIÊU CHUẨN: An toàn máy - Khái niệm cơ bản, nguyên tắc chung cho thiết kế
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định các khái niệm cơ bản và nguyên lý thiết kế máy móc đảm bảo an toàn vận hành.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thiết bị cầm tay không có nguồn dẫn động động cơ cơ khí.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Nhận diện mối nguy hiểm về cơ khí, điện, nhiệt.
+• Quy định về các bộ phận bao che bảo vệ cơ học quanh trục quay chuyển động.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 32:2018/BLĐTBXH
+
+====================================================================================================

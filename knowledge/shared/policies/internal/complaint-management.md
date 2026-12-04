@@ -2,7 +2,7 @@
 
 > **Policy Nội bộ** — Dành cho NVKD, TP, CSKH, Operations, Finance, GDKD
 > **Policy KH tương ứng:** `customer/complaint-policy.md`
-> Ngày ban hành: 08/05/2026 | Phiên bản: 2.1
+> Ngày ban hành: 08/05/2026 | Phiên bản: 2.2 (Cập nhật theo HĐUT 30/10/2026)
 
 ---
 
@@ -37,20 +37,27 @@
 
 ## 2. NGUYÊN TẮC BỒI THƯỜNG THEO LOẠI HÌNH
 
-### 2.1 Hàng nguyên lô FCL/LCL từ NCC
+### 2.1 Hàng nguyên lô FCL/LCL từ NCC hoặc đóng tại kho CFS Cảng/Hãng tàu/Bên thứ ba *(HĐUT 30/10/2026 — Điều 4.1.b)*
 
 | Điều kiện | Trách nhiệm | Bồi thường |
 |-----------|-------------|:----------:|
 | Hàng đóng từ NCC → giao thẳng KH | Eureka KHÔNG chịu trách nhiệm | Không |
+| Hàng gom/đóng tại kho CFS Cảng biển, Cảng cạn, kho Hãng tàu hoặc kho Bên thứ 3/NCC | KH làm việc **trực tiếp với đơn vị Bảo hiểm**; Eureka phối hợp cấp chứng từ vận tải & biên bản cảng (**Tally sheet, Cargo Damage Report, Discrepancy Record**) | Miễn trừ trực tiếp *(trừ lỗi trực tiếp chứng minh được trên chặng do Eureka điều hành & không thuộc Bất khả kháng Điều 6)* |
 
-### 2.2 Hàng đóng từ kho Eureka
+### 2.2 Hàng đóng từ kho tập kết quốc tế của Eureka (tại TQ) *(HĐUT 30/10/2026 — Điều 4.1.a, 4.2, 4.3)*
 
 | Điều kiện | Kết quả | Bồi thường |
-|-----------|---------|:----------:|
-| Check cam kho đóng hàng | Không có vấn đề | Không (lỗi bao bì) |
-| Check cam kho đóng hàng | Có vấn đề | Theo giá trị khai báo |
+|-----------|---------|-----------|
+| Check cam kho đóng hàng | Có vấn đề (lỗi kho Eureka) | Tối đa **100% giá trị khai thuế trên TKHQ** của sản phẩm thực tế hư hỏng *(Điều 4.2.a)* |
+| Hư hại vỏ thùng carton, hộp giấy, bao bì ngoài (sản phẩm bên trong nguyên vẹn) | Loại trừ trách nhiệm vỏ bao bì | **Không** *(Điều 4.2.b)* |
+| KH cần giữ nguyên vỏ hộp bán lẻ (`retail box`/`gift box`) | Phải báo trước bằng văn bản + tự trả phí gia cố pallet/chống sốc/BH riêng | Theo thỏa thuận trước *(Điều 4.2.c)* |
+| Kiện hàng giao còn nguyên đai, nguyên kiện, niêm phong, vỏ không biến dạng | Miễn trừ khi nguyên trạng | **Không** *(Điều 4.2.d)* |
+| Hàng rủi ro cao (dễ vỡ; **hàng kết cấu rỗng** như thùng/hộp/chai lọ/vali/vỏ hộp quà rỗng; hàng có nhãn dễ vỡ) không báo trước hoặc đóng sai chuẩn (**ISPM 15**, **ISO 6780**, **ISTA 3A**, **ISO 780**) | Vi phạm quy cách đóng gói | **Không** — KH tự chịu 100% rủi ro *(Điều 4.3)* |
 
-### 2.3 Hàng gom (Consolidation) — Cascade
+### 2.3 Hàng gom (Consolidation) — Cascade & Bất khả kháng Kiểm hóa
+
+- Theo **Điều 6 HĐUT 30/10/2026**, **`kiểm hóa`** thuộc sự kiện **Bất khả kháng** (các bên thông báo bằng văn bản trong ngày hoặc chậm nhất 3 ngày).
+- Trường hợp hư hỏng do vận chuyển/kiểm hóa được Ban Giám đốc phê duyệt xử lý nội bộ thì thực hiện theo cơ chế Cascade 3 tầng:
 
 ```
 BƯỚC 1: Trích từ PHÍ ỦY THÁC
@@ -68,9 +75,9 @@ Trước khi xác nhận đơn hàng, NVKD **bắt buộc** thông báo cho KH c
 
 | # | Nội dung thông báo | Mục đích |
 |---|--------------------|----------|
-| 1 | KH phải quay **video dỡ hàng A-Z** (từ lúc mở thùng đến khi kiểm hết hàng) | Điều kiện bắt buộc để được bồi thường chính thức |
-| 2 | Nếu hàng có dấu hiệu hư hỏng → chụp ảnh chi tiết + giữ nguyên bao bì | Làm bằng chứng claim |
-| 3 | Báo sự cố trong vòng **24h** kể từ khi nhận hàng | Đảm bảo thời hiệu claim |
+| 1 | KH phải quay **video mở kiện hàng A-Z liền mạch không cắt ghép** (rõ mã vận đơn/ký hiệu kiện từ lúc còn nguyên tem đai niêm phong đến khi mở ra thấy sản phẩm hư hỏng) | Điều kiện bắt buộc để giải quyết hư hỏng ẩn tì *(Điều 4.4.b)* |
+| 2 | **Ngoại quan (móp méo, rách vỡ vỏ ngoài):** Bắt buộc đồng kiểm với NV giao hàng và ghi nhận chi tiết tổn thất trực tiếp vào **Biên bản bàn giao (POD)** ngay lúc nhận hàng. **Ẩn tì:** Gửi văn bản khiếu nại + ảnh cận cảnh/tổng thể + bảng kê theo TKHQ trong vòng **~~24h~~ tối đa 07 ngày** kể từ lúc nhận hàng *(Điều 4.4.a–b)* | Đảm bảo căn cứ pháp lý & thời hiệu claim |
+| 3 | Nếu là hàng rủi ro cao (dễ vỡ, **kết cấu rỗng**) hoặc cần giữ nguyên **vỏ hộp bán lẻ (`retail box`/`gift box`)**: Bắt buộc **thông báo bằng văn bản trước khi giao hàng vào kho** và tuân thủ chuẩn đóng gói **ISPM 15 / ISO 6780 / ISTA 3A / ISO 780** *(Điều 4.2.c & 4.3)* | Tránh miễn trừ 100% rủi ro do sai quy cách |
 
 > **Nếu NVKD không thông báo mà KH không có video → NVKD chịu 50% giá trị bồi thường khi KH khiếu nại.**
 
@@ -80,8 +87,8 @@ Trước khi xác nhận đơn hàng, NVKD **bắt buộc** thông báo cho KH c
 
 | Yêu cầu | Nếu không có |
 |----------|-------------|
-| **Video dỡ hàng A-Z** | KHÔNG đủ điều kiện bồi thường chính thức |
-| Không có video | Sale và KH tự thỏa thuận chiết khấu |
+| **Ngoại quan:** Đồng kiểm & ghi trực tiếp vào **POD** lúc nhận hàng | Ký nhận nguyên vẹn xong → mất giá trị pháp lý khiếu nại ngoại quan *(Điều 4.4.a)* |
+| **Ẩn tì (≤ 07 ngày):** Văn bản khiếu nại + **Unboxing video liền mạch** + **Ảnh cận cảnh & tổng thể** + **Bảng kê thiệt hại theo TKHQ** | Quá 07 ngày hoặc thiếu video/ảnh hợp lệ → **Miễn trừ 100% bồi thường** *(Điều 4.4.b–c)*; Sale & KH tự thỏa thuận chiết khấu thiện chí nếu được phép |
 
 ---
 
@@ -265,4 +272,4 @@ Case mới → Sale đề xuất → TP REVIEW & DUYỆT
 
 ---
 
-*Version 2.2 | 09/05/2026 | Owner: TP Team + OPS Manager + GDKD*
+*Version 2.3 | Cập nhật theo HĐUT 30/10/2026 (01/12/2026) | Owner: TP Team + OPS Manager + GDKD*

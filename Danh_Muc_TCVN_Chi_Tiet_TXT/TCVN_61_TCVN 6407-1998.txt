@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 61
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 6407:1998
+TÊN TIÊU CHUẨN: Mũ an toàn công nghiệp - Yêu cầu kỹ thuật và phương pháp thử
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định yêu cầu kỹ thuật an toàn cơ lý đối với mũ bảo hộ đầu trong công nghiệp.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Mũ bảo hiểm mô tô xe máy (TCVN 5756).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Phương pháp thử va đập rơi từ trên cao (lực truyền tối đa không quá 5 kN).
+• Phương pháp thử độ bền đâm xuyên và thử khả năng cách điện vỏ mũ.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 06:2012/BLĐTBXH
+
+====================================================================================================

@@ -1,0 +1,23 @@
+====================================================================================================
+STT SHEET 2: 30
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5689:2018
+TÊN TIÊU CHUẨN: TCVN 5689:2018
+(Nhiên liệu điêzen)
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho nhiên liệu điêzen dùng cho động cơ điêzen phương tiện giao thông đường bộ và các động cơ nổ khác.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Dầu nhiên liệu nặng (FO).
+• Nhiên liệu điêzen sinh học nguyên chất (B100).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Chỉ số xêtan tối thiểu ≥ 45-46 tùy loại.
+• Hàm lượng lưu huỳnh cực đại ≤ 350 mg/kg (Euro 3), ≤ 50 mg/kg (Euro 4) hoặc ≤ 10 mg/kg (Euro 5).
+• Nhiệt độ bắt cháy chớp cháy cốc kín không thấp hơn 55°C.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 1:2022/BKHCN
+
+====================================================================================================

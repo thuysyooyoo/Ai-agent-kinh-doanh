@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 22
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7959:2017
+TÊN TIÊU CHUẨN: Bê tông nhẹ - Sản phẩm bê tông khí chưng áp - Yêu cầu kỹ thuật
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho khối xây (gạch AAC) và tấm panen làm bằng bê tông nhẹ bọt khí được chưng áp bằng lò hấp nhiệt độ và áp suất cao.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Bê tông bọt không chưng áp (hóa cứng tự nhiên).
+• Khối xây bê tông cốt liệu thông thường.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Phân loại theo khối lượng thể tích khô danh định: D400, D500, D600 đến D1000.
+• Cường độ chịu nén tối thiểu đạt từ 2.0 MPa đến 7.5 MPa.
+• Độ co ngót khô ≤ 0.5 mm/m.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 16:2023/BXD
+
+====================================================================================================

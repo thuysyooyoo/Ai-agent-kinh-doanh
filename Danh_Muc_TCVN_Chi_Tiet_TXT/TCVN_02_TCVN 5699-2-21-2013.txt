@@ -1,0 +1,24 @@
+====================================================================================================
+STT SHEET 2: 02
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-2-21:2013
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng và các thiết bị điện tương tự - An toàn - Phần 2-21: Yêu cầu cụ thể đối với bình đun nước nóng có dự trữ
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho bình đun nước nóng bằng điện có chứa dự trữ nước dùng trong gia đình và mục đích tương tự, được thiết kế để đun nóng nước bên trong bình dưới nhiệt độ sôi (dung tích đến vài trăm lít).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thiết bị đun nước nóng tức thời không có bình chứa (TCVN 5699-2-35).
+• Bình đun nước nóng năng lượng mặt trời hoặc bơm nhiệt không có thanh đốt điện.
+• Bình đun chất lỏng thương mại/công nghiệp nặng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Bộ khống chế nhiệt độ & ngắt an toàn: Thermostat và Thermal cut-out ngắt điện độc lập ở 99°C tránh bốc hơi nổ bình.
+• Van an toàn xả áp: Bắt buộc lắp van an toàn xả áp tự động khi áp suất vượt định mức.
+• Thử áp suất ruột bình: Ruột bình chịu thử áp suất thủy lực ở 2.0 lần áp suất làm việc định mức (tối thiểu 1.2 MPa / 12 bar) không rò rỉ hay biến dạng.
+• Cấp bảo vệ chống nước: Đạt tối thiểu IPX4 (lắp nhà tắm) và IPX1 (nơi khô ráo).
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN
+
+====================================================================================================

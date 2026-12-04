@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="Eureka 1 Sổ">
   <link rel="apple-touch-icon" href="logo.jpg">
   
-  <link rel="stylesheet" href="style.css?v=2.2.0">
+  <link rel="stylesheet" href="style.css?v=2.2.6">
   <script>
     window.onerror = function(message, source, lineno, colno, error) {
       // Chỉ log warning, không hiện banner đỏ đối với lỗi CORS / Script error dòng 0
@@ -43,10 +43,19 @@
       return false;
     };
   </script>
-  <!-- SheetJS for Excel export -->
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <!-- html-docx-js: convert HTML to real .docx (OOXML) -->
-  <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
+    <!-- SheetJS & Docx (Nạp trực tiếp từ Local cùng origin chống chặn mạng / AdBlock, kèm Fallback CDN) -->
+  <script src="xlsx.full.min.js?v=2.2.6"></script>
+  <script>
+    if (typeof XLSX === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+  <script src="html-docx.js?v=2.2.6"></script>
+  <script>
+    if (typeof htmlDocx === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"><\/script>');
+    }
+  </script>
 
 </head>
 <body>
@@ -84,11 +93,11 @@
     <div class="exchange-rate-bar animate-in" style="display:flex; flex-wrap:wrap; gap:16px; align-items:center;">
       <div style="display:flex; align-items:center; gap:8px;">
         <div class="er-label">Tỷ giá USD/VND:</div>
-        <input type="text" id="exchange-rate" class="er-input" value="25.900" placeholder="25.900" inputmode="decimal" style="width:100px;">
+        <input type="text" id="exchange-rate" class="er-input" value="26.500" placeholder="26.500" inputmode="decimal" style="width:100px;">
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <div class="er-label">¥ Tỷ giá RMB/VND:</div>
-        <input type="text" id="exchange-rate-rmb" class="er-input" value="3.600" placeholder="3.600" inputmode="decimal" style="width:80px;">
+        <input type="text" id="exchange-rate-rmb" class="er-input" value="3.975" placeholder="3.975" inputmode="decimal" style="width:80px;">
       </div>
       <span class="er-unit" style="margin-left:auto;">Nhập thủ công theo tỷ giá bán Vietcombank</span>
     </div>
@@ -1129,6 +1138,19 @@
             </div>
           </div>
 
+          <!-- Bottom Sticky/Action Bar for Tariff Tables -->
+          <div class="section-card" style="grid-column: 1 / -1; background: var(--bg-card-alt);">
+            <div class="section-body" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 20px;">
+              <div>
+                <span id="tariffs-dirty-indicator" style="display:none; color:#b45309; font-weight:600; font-size:0.85rem;">⚠️ Có thay đổi chưa lưu — nhấn Lưu để đồng bộ Supabase</span>
+              </div>
+              <div style="display:flex; gap:12px;">
+                <button type="button" class="btn btn-primary" id="save-tariffs-btn-bottom">Lưu bảng phí &amp; Cấu hình</button>
+                <button type="button" class="btn btn-secondary" id="reset-tariffs-btn-bottom">Reset mặc định</button>
+              </div>
+            </div>
+          </div>
+
         </div>
       </div>
 
@@ -1460,12 +1482,29 @@
                 <textarea id="cfg-appendix-po-template" class="form-input" style="font-family:monospace; font-size:0.8rem; height:180px; line-height:1.4; white-space:pre-wrap; resize:vertical;"></textarea>
               </div>
 
+              <div class="form-group">
+                <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+                  <span>Mẫu 6: Hợp Đồng Ủy Thác Nhập Khẩu (Bản 30.10.2026)</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-contract-ut-tpl" style="padding:2px 8px; font-size:0.75rem;">Reset Mẫu 6</button>
+                </label>
+                <textarea id="cfg-contract-ut-template" class="form-input" style="font-family:monospace; font-size:0.8rem; height:220px; line-height:1.4; white-space:pre-wrap; resize:vertical;"></textarea>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" style="display:flex; justify-content:space-between; align-items:center;">
+                  <span>Mẫu 7: Phụ Lục Hợp Đồng Ủy Thác (Nguyên giá SP + Chi tiết phí báo giá)</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-reset-appendix-ut-tpl" style="padding:2px 8px; font-size:0.75rem;">Reset Mẫu 7</button>
+                </label>
+                <textarea id="cfg-appendix-ut-template" class="form-input" style="font-family:monospace; font-size:0.8rem; height:220px; line-height:1.4; white-space:pre-wrap; resize:vertical;"></textarea>
+              </div>
+
               <div class="help-box" style="background:var(--bg-card-alt); border:1px solid var(--border); padding:12px; border-radius:var(--radius-sm); font-size:0.78rem; line-height:1.5;">
                 <strong style="color:var(--accent);">Các Thẻ Thay Thế Tự Động (Placeholders):</strong>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px; font-family:monospace; color:var(--text-secondary);">
                   <div>{SO_HD} : Số Hợp Đồng (HĐNT / HĐMB)</div>
                   <div>{SO_PO} : Số PO / Đơn đặt hàng</div>
                   <div>{NGAY_KY} : Ngày Ký / Ngày tạo</div>
+                  <div>{NGAY_HET_HAN} : Ngày hết hạn (+1 năm từ Ngày ký)</div>
                   <div>{SELLER_NAME} : Tên Bên Bán (Bên A)</div>
                   <div>{SELLER_ADDR} : Trụ sở chính Bên A</div>
                   <div>{SELLER_OFFICE} : VP Giao dịch Bên A</div>
@@ -1482,7 +1521,9 @@
                   <div>{BUYER_REP} : Đại Diện Bên B</div>
                   <div>{BUYER_POSITION} : Chức vụ Bên B</div>
                   <div>{BUYER_EMAIL} : Email Bên B</div>
-                  <div>{ITEMS_TABLE} : Bảng Danh Sách Hàng Hóa</div>
+                  <div>{ITEMS_TABLE} : Bảng Danh Sách Hàng Hóa (Giá XHĐ)</div>
+                  <div>{ITEMS_TABLE_ORIGINAL} : Bảng Hàng Hóa Nguyên Giá (Phụ Lục HĐUT)</div>
+                  <div>{COSTS_TABLE_QUOTATION} : Bảng Chi Tiết Phí Theo Lô & Ghi Chú Báo Giá</div>
                   <div>{TOTAL_AMOUNT_VND} : Tổng Tiền VND (có VAT)</div>
                   <div>{TOTAL_AMOUNT_WORDS_VND} : Tổng Tiền Bằng Chữ</div>
                   <div>{EXCHANGE_RATE_USD} : Tỷ Giá USD</div>
@@ -2109,6 +2150,19 @@ function doGet(e) {
                 </button>
               </div>
             </div>
+
+            <!-- Group 4: Latest Trust Contract + Appendix (Mẫu 6 & 7) -->
+            <div>
+              <div style="font-size:0.8rem; font-weight:700; color:var(--text-secondary); margin-bottom:8px;">Phương Án 4: Hợp Đồng Ủy Thác + Phụ Lục Ủy Thác (Mẫu 6 & 7)</div>
+              <div class="contract-btn-row">
+                <button type="button" class="btn btn-primary btn-lg" id="btn-download-word-contract-ut" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; background:#0d9488; border-color:#0d9488; color:#fff;">
+                  Tải HĐ Ủy Thác (Mẫu 6)
+                </button>
+                <button type="button" class="btn btn-primary btn-lg" id="btn-download-word-appendix-ut" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; background:#0f766e; border-color:#0f766e; color:#fff;">
+                  Tải Phụ Lục HĐUT (Mẫu 7)
+                </button>
+              </div>
+            </div>
           </div>
         </form>
       </div>
@@ -2116,7 +2170,12 @@ function doGet(e) {
   </div>
 
   <!-- Security & Database Modules -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase.min.js?v=2.2.7"></script>
+  <script>
+    if (typeof window.supabase === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
+    }
+  </script>
   <script src="security.js?v=1.0.0"></script>
   <script src="supabase-client.js?v=1.0.0"></script>
   <!-- App JS -->

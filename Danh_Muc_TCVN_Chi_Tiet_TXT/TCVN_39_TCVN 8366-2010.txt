@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 39
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 8366:2010
+TÊN TIÊU CHUẨN: Bình áp lực - Yêu cầu kỹ thuật an toàn về thiết kế, chế tạo
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho các bình chịu áp lực làm việc có áp suất danh định > 0.7 bar (không kể áp suất thủy tĩnh) dùng trong công nghiệp hoặc dân dụng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Chai chứa khí hóa lỏng dung tích nhỏ dưới quy định kiểm định bắt buộc.
+• Bình chứa của các thiết bị phanh khí nén giao thông.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Chiều dày tối thiểu vỏ bình chịu áp lực.
+• Kiểm tra siêu âm mối hàn chất lượng thân bình.
+• Bắt buộc trang bị van an toàn xả áp suất dư và áp kế đo áp suất làm việc.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 01-2008/BLĐTBXH
+
+====================================================================================================

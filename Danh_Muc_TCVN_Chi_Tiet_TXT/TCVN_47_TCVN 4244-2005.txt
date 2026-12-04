@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 47
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 4244:2005
+TÊN TIÊU CHUẨN: Thiết bị nâng - Thiết kế, chế tạo và kiểm tra kỹ thuật an toàn
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng tính toán thiết kế bền kết cấu, chế tạo, kiểm tra kỹ thuật an toàn đối với cần trục, cầu trục, cổng trục, pa lăng điện và vận thăng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thiết bị nâng thô sơ sử dụng sức người trực tiếp.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Hệ số an toàn cáp thép chịu tải và xích nâng.
+• Yêu cầu kiểm tra rạn nứt mối hàn dầm chịu lực bằng siêu âm.
+• Yêu cầu trang bị phanh hãm tự động và công tắc hành trình giới hạn chiều cao nâng.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 7:2012/BLĐTBXH, QCVN 29:2016/BLĐTBXH, QCVN 30:2016/BLĐTBXH, QCVN 16:2013/BLĐTBXH, QCVN 12:2013/BLĐTBXH, QCVN 20:2015/BLĐTBXH, QCVN 13:2013/BLĐTBXH
+
+====================================================================================================

@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 51
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-2-2:2010
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng - An toàn - Phần 2-2: Yêu cầu cụ thể đối với máy hút bụi
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng đối với máy hút bụi gia đình và thiết bị hút nước di động sử dụng điện hạ áp.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Máy hút bụi công nghiệp nhà xưởng cỡ lớn.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Bảo vệ động cơ chống bị quá tải nhiệt khi ống hút bị tắc nghẽn.
+• Độ bền cách điện của thiết bị chống ẩm dưới tác động của bụi mịn và hơi ẩm hút vào.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN
+
+====================================================================================================

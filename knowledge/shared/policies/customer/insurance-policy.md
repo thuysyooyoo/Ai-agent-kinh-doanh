@@ -9,6 +9,10 @@
 ERK Transport cung cấp dịch vụ bảo hiểm hàng hóa trong quá trình vận chuyển từ Trung Quốc / Hàn Quốc về Việt Nam, giúp bạn an tâm trước các rủi ro hư hỏng, mất mát.
 
 > **Điều kiện:** Bảo hiểm chỉ áp dụng cho hàng hóa được **đóng gói tại kho của Eureka**. Hàng hóa đóng từ NCC gửi thẳng KH không thuộc phạm vi bảo hiểm của Eureka.
+>
+> **Cập nhật theo HĐUT 30/10/2026 (Điều 4.1.b & 4.2.c):**
+> - Đối với hàng gom/đóng tại **kho CFS của Cảng biển, Cảng cạn, kho Hãng tàu hoặc kho Bên thứ ba (bao gồm NCC)** (không đóng tại kho Eureka): Khách hàng làm việc trực tiếp với đơn vị Bảo hiểm hàng hóa để yêu cầu bồi thường theo Hợp đồng/Đơn bảo hiểm; Eureka phối hợp cung cấp chứng từ vận tải, biên bản bất thường và biên bản giám định của Cảng (**Tally sheet, Cargo Damage Report, Discrepancy Record**) và được miễn trừ trách nhiệm bồi thường tài chính trực tiếp (trừ lỗi trực tiếp chứng minh được trên chặng vận chuyển do Eureka điều hành).
+> - Nếu khách hàng có nhu cầu giữ nguyên vẹn **vỏ hộp bán lẻ (`retail box`/`gift box`)** vì mục đích thương mại, bắt buộc thông báo trước bằng văn bản và tự chi trả chi phí gia cố pallet, chèn lót chống sốc hoặc mua bảo hiểm hàng hóa riêng.
 
 ---
 

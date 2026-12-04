@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 15
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 10965:2015
+TÊN TIÊU CHUẨN: Sản phẩm dệt may - Xác định amin thơm chuyển hóa từ thuốc nhuộm azo
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho ủng cao su cách điện dùng bảo vệ chân người lao động khỏi bị điện giật khi làm việc trên mạng điện hạ áp và trung áp.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Ủng cao su bảo hộ chống hóa chất hoặc ủng đi mưa thông thường không có tính năng cách điện.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Điện áp thử nghiệm chịu đựng: Ủng hạ áp chịu điện áp thử 5 kV AC; Ủng trung áp chịu điện áp thử 15 kV AC trong thời gian 1 phút không bị đánh thủng.
+• Dòng điện rò cực đại: Dòng rò thử nghiệm không vượt quá 9.0 mA.
+• Độ bền cơ học: Độ bền kéo đứt cao su đế ủng ≥ 12 MPa, độ giãn dài khi đứt ≥ 450%.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 01:2017/BCT
+
+====================================================================================================

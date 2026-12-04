@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 28
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 4604:2012
+TÊN TIÊU CHUẨN: Nhà công nghiệp - Tiêu chuẩn thiết kế
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng để thiết kế kiến trúc các nhà sản xuất, kho chứa thuộc các công trình công nghiệp tại Việt Nam.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Không áp dụng cho các nhà dân dụng, văn phòng công cộng.
+• Không áp dụng cho các công trình phụ trợ bên ngoài.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Quy định kích thước thông thủy tối thiểu cho nhà xưởng.
+• Quy định về thông gió tự nhiên, chiếu sáng, lối thoát hiểm an toàn khi xảy ra cháy.
+• Phân loại mức độ chịu lửa của các cấu kiện xây dựng.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 05A:2020/BCT
+
+====================================================================================================

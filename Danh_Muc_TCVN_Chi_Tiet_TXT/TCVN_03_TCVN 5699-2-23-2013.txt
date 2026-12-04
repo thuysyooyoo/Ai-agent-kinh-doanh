@@ -1,0 +1,24 @@
+====================================================================================================
+STT SHEET 2: 03
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-2-23:2013
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng và các thiết bị điện tương tự - An toàn - Phần 2-23: Yêu cầu cụ thể đối với thiết bị dùng để chăm sóc da hoặc tóc
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho các thiết bị điện dùng chăm sóc da hoặc tóc của con người trong gia đình hoặc dịch vụ thương mại (máy sấy tóc, máy uốn tóc, máy làm xoăn, máy xông hơi mặt, máy sấy tay...).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Máy cạo râu và tông đơ cắt tóc (TCVN 5699-2-8).
+• Thiết bị bức xạ cực tím UV và hồng ngoại chăm sóc da (TCVN 5699-2-27).
+• Thiết bị phẫu thuật/điều trị y tế chuyên dụng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Bảo vệ quá nhiệt máy sấy tóc: Rơ le tự ngắt nhiệt khi cửa hút/thổi gió bị che lấp (không gây cháy giấy thử).
+• Thử uốn gập dây nguồn: Dây nguồn chịu thử uốn gập 10.000 lần dưới tải kéo 10 N không chập đứt dây lõi.
+• Bảo vệ bỏng nhiệt da: Độ tăng nhiệt bề mặt vỏ tại vị trí cầm nắm ≤ 50K (vỏ kim loại) và ≤ 65K (vỏ nhựa/cao su).
+• Bảo vệ rơi ngâm nước: Không phát sinh nguy cơ giật điện khi rơi vào bồn nước thử nghiệm.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN
+
+====================================================================================================

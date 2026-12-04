@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 20
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 1452:2023
+TÊN TIÊU CHUẨN: Ngói đất sét nung và phụ kiện - Yêu cầu kỹ thuật
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho ngói lợp và ngói phụ kiện (ngói nóc, ngói rìa...) làm từ đất sét nung.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Ngói bê tông (TCVN 1453).
+• Ngói lợp bằng chất liệu composite, nhựa, tôn.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Độ hút nước ≤ 8.0% đối với ngói tráng men, và ≤ 12.0% đối với ngói không tráng men.
+• Lực uốn gãy (khả năng chịu tải trọng uốn) phải đạt tối thiểu từ 1000 N đến 1200 N tùy theo chủng loại.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 16:2023/BXD
+
+====================================================================================================

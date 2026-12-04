@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 71
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7802-1:2007
+TÊN TIÊU CHUẨN: Hệ thống chống rơi ngã cá nhân - Phần 1: Dây đỡ cả người
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định phương pháp tính toán tỷ lệ phần trăm thể tích các lỗ rỗng hở và rỗng kín (VV) trong mẫu bê tông nhựa đầm nén dựa trên khối lượng thể tích khô mẫu và khối lượng riêng lớn nhất của hỗn hợp bê tông nhựa rời (Gmm).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Đo độ rỗng dư của vữa khô xi măng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Công thức tính độ rỗng dư (VV): VV = [1 - (γb / γm)] x 100%.
+• Tiêu chuẩn nghiệm thu độ rỗng dư:
+  - Bê tông nhựa chặt (BTNC 9.5, BTNC 12.5, BTNC 19): VV nằm trong phạm vi từ 3.0% - 6.0%.
+  - Bê tông nhựa rỗng (BTNR): VV nằm trong phạm vi từ 7.0% - 12.0%.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 23:2014/BLĐTBXH
+
+====================================================================================================

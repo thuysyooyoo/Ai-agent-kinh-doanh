@@ -1,0 +1,24 @@
+====================================================================================================
+STT SHEET 2: 11
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 3890:2023
+TÊN TIÊU CHUẨN: Phòng cháy chữa cháy - Phương tiện phòng cháy và chữa cháy cho nhà và công trình - Trang bị, bố trí
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng kiểm tra an toàn kỹ thuật đối với 04 kiểu mũ bảo hiểm cho người đi xe mô tô, xe gắn máy, xe đạp điện, xe máy điện.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Mũ an toàn dùng trong thể thao chuyên nghiệp (đua xe công thức 1, leo núi).
+• Mũ an toàn công nghiệp bảo hộ lao động (TCVN 6407).
+• Mũ bảo hiểm quân sự, công an chuyên dụng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Gia tốc dội ngược cực đại va đập ≤ 300g; Thời gian gia tốc > 150g không kéo dài quá 5 ms.
+• Mũi đâm 3.0 kg rơi 1.0 m không xuyên qua vỏ mũ chạm mô hình đầu.
+• Quai đeo chịu kéo 225 N độ giãn ≤ 25 mm; Chịu kéo đứt 500 N không tuột khóa.
+• Kính che mặt độ truyền quang ≥ 85%; Chịu va đập viên thép 6.0 mm tốc độ 60 m/s.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 05A:2020/BCT
+
+====================================================================================================

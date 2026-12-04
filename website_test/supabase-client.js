@@ -15,9 +15,13 @@ window.EurekaDB = (function () {
   let _client = null;
 
   function getSupabaseConfig() {
+    const rawUrl = (localStorage.getItem(STORAGE_KEY_URL) || '').trim().replace(/\/+$/, '');
+    const rawKey = (localStorage.getItem(STORAGE_KEY_KEY) || '').trim();
+    const validUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(rawUrl) ? rawUrl : DEFAULT_SUPABASE_URL;
+    const validKey = (rawKey.split('.').length === 3 && rawKey.length > 50) ? rawKey : DEFAULT_SUPABASE_KEY;
     return {
-      url: localStorage.getItem(STORAGE_KEY_URL) || DEFAULT_SUPABASE_URL,
-      key: localStorage.getItem(STORAGE_KEY_KEY) || DEFAULT_SUPABASE_KEY
+      url: validUrl,
+      key: validKey
     };
   }
 
@@ -32,6 +36,7 @@ window.EurekaDB = (function () {
   }
 
   function getClient() {
+    if (window._eurekaSupabaseClient) return window._eurekaSupabaseClient;
     if (_client) return _client;
     const { url, key } = getSupabaseConfig();
     if (url && key && window.supabase && typeof window.supabase.createClient === 'function') {
@@ -298,12 +303,36 @@ window.EurekaDB = (function () {
     }
   }
 
+  async function fetchTariffsViaRest(url, key, accessToken) {
+    try {
+      const resp = await fetch(`${url}/rest/v1/tariffs?id=eq.00000000-0000-0000-0000-000000000001&select=tariff_data,updated_at`, {
+        method: 'GET',
+        headers: {
+          'apikey': key,
+          'Authorization': `Bearer ${accessToken || key}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      if (!resp.ok) return null;
+      const rows = await resp.json();
+      if (Array.isArray(rows) && rows.length > 0 && rows[0].tariff_data) {
+        return rows[0].tariff_data;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   /**
    * Tải toàn bộ dữ liệu từ 7 bảng trên Supabase về Client (Phân quyền bảo mật tuyệt đối)
    */
   async function loadAllFromSupabase() {
+    const { url, key } = getSupabaseConfig();
     const client = getClient();
-    if (!client) return null;
+    if (!client) {
+      const token = await getActiveAccessToken(url, key, null);
+      const restTariffs = await fetchTariffsViaRest(url, key, token);
+      return restTariffs ? { tariffs: restTariffs } : null;
+    }
 
     let currentUsername = '';
     let isAdmin = false;
@@ -345,7 +374,7 @@ window.EurekaDB = (function () {
         usersPromise,
         buyersQuery,
         historyQuery,
-        client.from('tariffs').select('*').limit(1).maybeSingle(),
+        client.from('tariffs').select('*').eq('id', '00000000-0000-0000-0000-000000000001').maybeSingle(),
         client.from('seller').select('*').limit(1).maybeSingle(),
         client.from('cong_cu_ho_tro').select('*'),
         logsPromise
@@ -406,7 +435,9 @@ window.EurekaDB = (function () {
         })) : [],
         buyers: buyersData,
         history: historyData,
-        tariffs: tariffsRes.data ? tariffsRes.data.tariff_data : null,
+        tariffs: (tariffsRes && tariffsRes.data && tariffsRes.data.tariff_data)
+          ? tariffsRes.data.tariff_data
+          : await fetchTariffsViaRest(url, key, await getActiveAccessToken(url, key, client)),
         seller: sellerData,
         tools: toolsData,
         ip_logs: isAdmin ? (logsRes.data || []).map(l => ({
@@ -424,30 +455,207 @@ window.EurekaDB = (function () {
   }
 
     /**
-     * Đồng bộ Bảng giá Tariffs lên Supabase theo thời gian thực
+     * Helpers xác thực & REST API fallback cho Supabase (chống đứt SDK/CDN)
      */
-    async function syncTariffsToSupabase(tariffs) {
-      const client = getClient();
-      if (!client) return { skipped: true };
-
+    function persistSbTokens(accessToken, refreshToken) {
       try {
-        const { data, error } = await client
-          .from('tariffs')
-          .upsert({
+        if (accessToken) {
+          localStorage.setItem('eureka_sb_access_token', accessToken);
+          sessionStorage.setItem('eureka_sb_access_token', accessToken);
+        }
+        if (refreshToken) {
+          localStorage.setItem('eureka_sb_refresh_token', refreshToken);
+          sessionStorage.setItem('eureka_sb_refresh_token', refreshToken);
+        }
+      } catch (_) {}
+    }
+
+    function isJwtExpired(token) {
+      if (!token || typeof token !== 'string') return true;
+      try {
+        const parts = token.split('.');
+        if (parts.length !== 3) return true;
+        const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+        const payload = JSON.parse(atob(b64));
+        if (!payload || !payload.exp) return false;
+        return Date.now() >= (payload.exp * 1000) - 60000;
+      } catch (_) {
+        return true;
+      }
+    }
+
+    function getStoredAuthTokens(url) {
+      let accessToken = null;
+      let refreshToken = null;
+      try {
+        accessToken = sessionStorage.getItem('eureka_sb_access_token') || localStorage.getItem('eureka_sb_access_token');
+        refreshToken = sessionStorage.getItem('eureka_sb_refresh_token') || localStorage.getItem('eureka_sb_refresh_token');
+      } catch (_) {}
+
+      if (!accessToken || !refreshToken) {
+        try {
+          const refMatch = String(url || '').match(/^https:\/\/([a-z0-9-]+)\.supabase\.co/i);
+          if (refMatch) {
+            const raw = localStorage.getItem('sb-' + refMatch[1] + '-auth-token') || sessionStorage.getItem('sb-' + refMatch[1] + '-auth-token');
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              const sess = parsed.currentSession || parsed.session || parsed;
+              if (!accessToken && sess && sess.access_token) accessToken = sess.access_token;
+              if (!refreshToken && sess && sess.refresh_token) refreshToken = sess.refresh_token;
+            }
+          }
+        } catch (_) {}
+      }
+      return { accessToken, refreshToken };
+    }
+
+    async function refreshTokenViaRest(url, key, refreshToken) {
+      if (!refreshToken) return null;
+      try {
+        const resp = await fetch(`${url}/auth/v1/token?grant_type=refresh_token`, {
+          method: 'POST',
+          headers: {
+            'apikey': key,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ refresh_token: refreshToken })
+        });
+        if (!resp.ok) return null;
+        const data = await resp.json();
+        if (data && data.access_token) {
+          persistSbTokens(data.access_token, data.refresh_token || refreshToken);
+          return data.access_token;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    async function getActiveAccessToken(url, key, client) {
+      if (client && client.auth) {
+        try {
+          const { data: sData } = await client.auth.getSession();
+          if (sData && sData.session && sData.session.access_token && !isJwtExpired(sData.session.access_token)) {
+            persistSbTokens(sData.session.access_token, sData.session.refresh_token);
+            return sData.session.access_token;
+          }
+          const { data: rData } = await client.auth.refreshSession();
+          if (rData && rData.session && rData.session.access_token) {
+            persistSbTokens(rData.session.access_token, rData.session.refresh_token);
+            return rData.session.access_token;
+          }
+        } catch (_) {}
+      }
+
+      const stored = getStoredAuthTokens(url);
+      if (stored.accessToken && !isJwtExpired(stored.accessToken)) {
+        return stored.accessToken;
+      }
+      if (stored.refreshToken) {
+        const refreshed = await refreshTokenViaRest(url, key, stored.refreshToken);
+        if (refreshed) return refreshed;
+      }
+      return null;
+    }
+
+    async function upsertTariffsViaRest(url, key, accessToken, tariffs) {
+      try {
+        const resp = await fetch(`${url}/rest/v1/tariffs?on_conflict=id`, {
+          method: 'POST',
+          headers: {
+            'apikey': key,
+            'Authorization': `Bearer ${accessToken || key}`,
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=representation'
+          },
+          body: JSON.stringify({
             id: '00000000-0000-0000-0000-000000000001',
             version: 'v4',
             tariff_data: tariffs,
             updated_at: new Date().toISOString()
-          });
-
-        if (error) {
-          console.warn('[Supabase Realtime] Upsert tariffs error:', error.message);
-          return { success: false, error: error.message };
+          })
+        });
+        const text = await resp.text();
+        let parsed = null;
+        try { parsed = text ? JSON.parse(text) : null; } catch (_) {}
+        if (!resp.ok) {
+          const errMsg = (parsed && (parsed.message || parsed.error_description || parsed.error || parsed.hint)) || `HTTP ${resp.status}`;
+          return { success: false, error: errMsg, status: resp.status };
         }
-        return { success: true, data };
+        return { success: true, data: parsed, via: 'rest' };
       } catch (e) {
         return { success: false, error: e.message };
       }
+    }
+
+    /**
+     * Đồng bộ Bảng giá Tariffs lên Supabase theo thời gian thực (SDK + REST fallback)
+     */
+    async function syncTariffsToSupabase(tariffs) {
+      const { url, key } = getSupabaseConfig();
+      const client = getClient();
+
+      // 1. Thử qua Supabase SDK nếu sẵn sàng
+      if (client) {
+        try {
+          let sdkToken = null;
+          if (client.auth) {
+            try {
+              const { data: sData } = await client.auth.getSession();
+              if (sData && sData.session && !isJwtExpired(sData.session.access_token)) {
+                sdkToken = sData.session.access_token;
+                persistSbTokens(sData.session.access_token, sData.session.refresh_token);
+              } else {
+                const { data: rData } = await client.auth.refreshSession();
+                if (rData && rData.session) {
+                  sdkToken = rData.session.access_token;
+                  persistSbTokens(rData.session.access_token, rData.session.refresh_token);
+                }
+              }
+            } catch (_) {}
+
+            if (!sdkToken) {
+              const stored = getStoredAuthTokens(url);
+              if (stored.accessToken && stored.refreshToken && typeof client.auth.setSession === 'function') {
+                try {
+                  await client.auth.setSession({
+                    access_token: stored.accessToken,
+                    refresh_token: stored.refreshToken
+                  });
+                } catch (_) {}
+              }
+            }
+          }
+
+          const { data, error } = await client
+            .from('tariffs')
+            .upsert({
+              id: '00000000-0000-0000-0000-000000000001',
+              version: 'v4',
+              tariff_data: tariffs,
+              updated_at: new Date().toISOString()
+            });
+
+          if (!error) {
+            return { success: true, data, via: 'sdk' };
+          }
+          console.warn('[Supabase Realtime] SDK upsert tariffs error, switching to REST fallback:', error.message);
+        } catch (e) {
+          console.warn('[Supabase Realtime] SDK upsert exception, switching to REST fallback:', e);
+        }
+      }
+
+      // 2. Fallback trực tiếp qua Native REST API (khi SDK lỗi hoặc bị chặn CDN)
+      const accessToken = await getActiveAccessToken(url, key, client);
+      const restRes = await upsertTariffsViaRest(url, key, accessToken, tariffs);
+      if (restRes.success) {
+        return restRes;
+      }
+
+      const finalErr = !accessToken
+        ? 'Phiên đăng nhập Supabase đã hết hạn — vui lòng đăng xuất và đăng nhập lại'
+        : (restRes.error || 'Không thể đồng bộ lên Supabase');
+      console.warn('[Supabase Realtime] REST fallback upsert tariffs error:', finalErr);
+      return { success: false, error: finalErr };
     }
 
     /**

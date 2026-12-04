@@ -1,0 +1,28 @@
+====================================================================================================
+STT SHEET 2: 01
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-1:2010
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng và thiết bị điện tương tự - An toàn - Phần 1: Yêu cầu chung
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho an toàn thiết bị điện dùng trong gia đình, cửa hiệu, ngành công nghiệp nhẹ, trang trại cho người không chuyên sử dụng. Điện áp danh định: không quá 250V đối với thiết bị 1 pha và không quá 480V đối với thiết bị 3 pha.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thiết bị công nghiệp nặng dùng riêng cho nhà máy chuyên dụng.
+• Thiết bị dùng ở môi trường đặc biệt (ăn mòn mạnh, dễ cháy nổ).
+• Thiết bị nghe nhìn điện tử tương tự (TCVN 6385).
+• Thiết bị điện y tế (TCVN 7303).
+• Dụng cụ điện cầm tay truyền động bằng động cơ (TCVN 7996).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Bảo vệ chống chạm (Điều 8): Que thử ngón tay tiêu chuẩn không được chạm vào phần mang điện.
+• Sai lệch công suất (Điều 10): Công suất thực tế không vượt quá +15% hoặc -10% danh định.
+• Độ tăng nhiệt vỏ (Điều 11): Vỏ kim loại ≤ 60K, tay cầm nhựa ≤ 75K.
+• Dòng rò cực đại (Điều 13/16): Class I di động ≤ 0.75 mA, Class II ≤ 0.25 mA. Điện áp thử cách điện 1250V (chính), 3750V (tăng cường).
+• Khe hở không khí & Đường rò (Điều 29): Khe hở ≥ 1.5 - 8.0 mm; Đường rò ≥ 2.0 - 10.0 mm.
+• Khả năng chịu nhiệt & cháy (Điều 30): Thử nghiệm dây nóng đỏ (Glow-wire) ở 550°C, 650°C, 750°C, 850°C.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN, QCVN 9:2012/BKHCN
+
+====================================================================================================

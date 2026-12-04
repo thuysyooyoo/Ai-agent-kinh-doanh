@@ -5,8 +5,23 @@
 transcript.jsonl
 *.tmp
 *.bak
+~$*
 .DS_Store
 Thumbs.db
+
+# Credentials & secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Nested independent git repos
+scratch/web-uoctinhgia/
 
 # Python cache & CMS session secrets
 __pycache__/

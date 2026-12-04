@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 42
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 10885-2-1:2015
+TÊN TIÊU CHUẨN: Tính năng của đèn điện - Phần 2-1: Yêu cầu cụ thể đối với đèn điện LED
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định các yêu cầu tính năng cho các sản phẩm đèn điện sử dụng công nghệ LED phục vụ chiếu sáng thông dụng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Đèn LED màu, đèn hiệu ứng, hoặc đèn LED trang trí dây ngoài trời.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Hiệu suất phát quang tối thiểu (lm/W).
+• Độ ổn định màu sắc ban đầu và duy trì độ màu qua thời gian.
+• Hệ số duy trì quang thông tối thiểu sau 6.000 giờ hoạt động liên tục.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 19:2025/BKHCN
+
+====================================================================================================

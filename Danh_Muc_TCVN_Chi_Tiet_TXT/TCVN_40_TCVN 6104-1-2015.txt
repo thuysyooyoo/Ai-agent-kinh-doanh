@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 40
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 6104-1:2015
+TÊN TIÊU CHUẨN: Hệ thống lạnh và bơm nhiệt - Yêu cầu về an toàn và môi trường - Phần 1: Yêu cầu chung
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định các yêu cầu an toàn chung đối với thiết kế, lắp đặt, vận hành và thu hồi môi chất lạnh của các hệ thống lạnh cố định hoặc di động.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Các hệ thống điều hòa trên ô tô (theo quy chuẩn BGTVT).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Phân nhóm an toàn của môi chất lạnh theo độc tính và tính bắt cháy.
+• Giới hạn lượng môi chất nạp vào hệ thống đối với phòng kín diện tích hẹp.
+• Yêu cầu kiểm tra rò rỉ khí gas lạnh định kỳ.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 21:2015/BLĐTBXH
+
+====================================================================================================

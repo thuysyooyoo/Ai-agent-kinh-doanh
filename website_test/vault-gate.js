@@ -25,11 +25,25 @@
             autoRefreshToken: true
           }
         });
+        window._eurekaSupabaseClient = supabaseClient;
       } catch (e) {
         console.warn('[Vault] Supabase SDK client init notice:', e);
       }
     }
-    return supabaseClient;
+    return supabaseClient || window._eurekaSupabaseClient;
+  }
+
+  function persistSupabaseTokens(accessToken, refreshToken) {
+    try {
+      if (accessToken) {
+        localStorage.setItem('eureka_sb_access_token', accessToken);
+        sessionStorage.setItem('eureka_sb_access_token', accessToken);
+      }
+      if (refreshToken) {
+        localStorage.setItem('eureka_sb_refresh_token', refreshToken);
+        sessionStorage.setItem('eureka_sb_refresh_token', refreshToken);
+      }
+    } catch (_) {}
   }
 
   // Chuyển Base64 thành Uint8Array
@@ -270,6 +284,7 @@
       if (sb && sb.auth && typeof sb.auth.signInWithPassword === 'function') {
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
         if (!error && data && data.session) {
+          persistSupabaseTokens(data.session.access_token, data.session.refresh_token);
           return {
             user: data.user,
             accessToken: data.session.access_token
@@ -302,6 +317,16 @@
     }
 
     const authData = await resp.json();
+    persistSupabaseTokens(authData.access_token, authData.refresh_token);
+    try {
+      const sb = getSB();
+      if (sb && sb.auth && typeof sb.auth.setSession === 'function' && authData.access_token && authData.refresh_token) {
+        await sb.auth.setSession({
+          access_token: authData.access_token,
+          refresh_token: authData.refresh_token
+        });
+      }
+    } catch (_) {}
     return {
       user: authData.user,
       accessToken: authData.access_token
@@ -426,6 +451,38 @@
     if (savedUser && savedToken) {
       try {
         console.log('[Vault] Khôi phục phiên làm việc từ bộ nhớ đệm (hỗ trợ đa trình duyệt & mini app)...');
+        try {
+          const sb = getSB();
+          if (sb && sb.auth) {
+            const restorePromise = (async () => {
+              try {
+                const { data } = await sb.auth.getSession();
+                if (data && data.session) {
+                  persistSupabaseTokens(data.session.access_token, data.session.refresh_token);
+                  return;
+                }
+              } catch (_) {}
+              try {
+                const { data: refData } = await sb.auth.refreshSession();
+                if (refData && refData.session) {
+                  persistSupabaseTokens(refData.session.access_token, refData.session.refresh_token);
+                  return;
+                }
+              } catch (_) {}
+              try {
+                const acc = localStorage.getItem('eureka_sb_access_token') || sessionStorage.getItem('eureka_sb_access_token');
+                const ref = localStorage.getItem('eureka_sb_refresh_token') || sessionStorage.getItem('eureka_sb_refresh_token');
+                if (acc && ref && typeof sb.auth.setSession === 'function') {
+                  const { data: setData } = await sb.auth.setSession({ access_token: acc, refresh_token: ref });
+                  if (setData && setData.session) {
+                    persistSupabaseTokens(setData.session.access_token, setData.session.refresh_token);
+                  }
+                }
+              } catch (_) {}
+            })();
+            await Promise.race([restorePromise, new Promise(resolve => setTimeout(resolve, 1500))]);
+          }
+        } catch (_) {}
         const payload = await decryptVault(savedToken);
         // Đồng bộ dữ liệu session cho cả 2 kho lưu trữ
         sessionStorage.setItem('eureka_logged_in_user', savedUser);

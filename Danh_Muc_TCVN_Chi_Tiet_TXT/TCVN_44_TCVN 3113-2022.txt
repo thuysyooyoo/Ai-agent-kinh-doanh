@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 44
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 3113:2022
+TÊN TIÊU CHUẨN: Bê tông nặng - Phương pháp xác định độ hút nước
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định phương pháp xác định tỷ lệ hút nước của các mẫu bê tông nặng đúc sẵn hoặc khoan từ kết cấu công trình.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Bê tông nhẹ, bê tông khí chưng áp (AAC) có tiêu chuẩn thử riêng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Phương pháp sấy khô mẫu thử ở nhiệt độ (105 ± 5)°C đến khối lượng không đổi.
+• Ngâm mẫu thử trong nước ở nhiệt độ quy định và tính toán tỷ lệ % khối lượng nước hút vào.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 16:2023/BXD
+
+====================================================================================================

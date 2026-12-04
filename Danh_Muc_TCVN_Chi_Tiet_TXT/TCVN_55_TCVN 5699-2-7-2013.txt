@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 55
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-2-7:2013
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng - An toàn - Phần 2-7: Yêu cầu cụ thể đối với máy giặt
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho máy giặt gia đình lồng đứng và lồng ngang dùng điện hạ áp.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Máy giặt khô công nghiệp.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Cơ chế khóa an toàn cửa lồng giặt (không thể mở cửa khi lồng giặt đang quay tốc độ cao).
+• Cách điện động cơ truyền động và van điện từ cấp nước.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN
+
+====================================================================================================

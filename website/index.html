@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="Eureka 1 Sổ">
   <link rel="apple-touch-icon" href="logo.jpg">
   
-  <link rel="stylesheet" href="style.css?v=2.2.5">
+  <link rel="stylesheet" href="style.css?v=2.2.11">
   <script>
     window.onerror = function(message, source, lineno, colno, error) {
       if (message === 'Script error.' || lineno === 0 || !source) {
@@ -41,9 +41,19 @@
       return false;
     };
   </script>
-  <!-- SheetJS & Docx (Cần thiết cho xuất Excel & Word) -->
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"></script>
+    <!-- SheetJS & Docx (Nạp trực tiếp từ Local cùng origin chống chặn mạng / AdBlock, kèm Fallback CDN) -->
+  <script src="xlsx.full.min.js?v=2.2.11"></script>
+  <script>
+    if (typeof XLSX === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"><\/script>');
+    }
+  </script>
+  <script src="html-docx.js?v=2.2.11"></script>
+  <script>
+    if (typeof htmlDocx === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/html-docx-js@0.3.1/dist/html-docx.js"><\/script>');
+    }
+  </script>
 </head>
 <body style="min-height:100vh; background:var(--bg-light, #fdf8f4); margin:0; padding:0;">
 
@@ -83,9 +93,14 @@
   <div id="app-root" style="display:none;"></div>
 
   <!-- Supabase Auth Core -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase.min.js?v=2.2.11"></script>
+  <script>
+    if (typeof window.supabase === 'undefined') {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
+    }
+  </script>
   <!-- Encrypted Vault Data & Gatekeeper -->
-  <script src="vault.data.js?v=2.2.5"></script>
-  <script src="vault-gate.js?v=2.2.5"></script>
+  <script src="vault.data.js?v=2.2.11"></script>
+  <script src="vault-gate.js?v=2.2.11"></script>
 </body>
 </html>

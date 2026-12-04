@@ -1,0 +1,25 @@
+====================================================================================================
+STT SHEET 2: 06
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 6188-1:2007
+TÊN TIÊU CHUẨN: Phích cắm và ổ cắm dùng trong gia đình và các mục đích tương tự - Phần 1: Yêu cầu chung
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho phích cắm và ổ cắm cố định hoặc di động chỉ dùng điện xoay chiều AC, điện áp danh định từ 50V đến 440V, dòng điện danh định không quá 32A dùng trong gia đình và công trình dân dụng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Phích cắm và ổ cắm dùng trong công nghiệp nặng (TCVN 5373 / IEC 60309).
+• Bộ nối thiết bị điện tử gia dụng (IEC 60320).
+• Phích cắm và ổ cắm cho hệ thống điện áp cực thấp (ELV < 50V).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Bảo vệ chống điện giật: Không thể chạm bộ phận mang điện khi phích cắm cắm một phần vào ổ cắm (chân bọc cách điện một phần).
+• Độ bền đóng cắt & Tuổi thọ: Ổ cắm chịu được 5.000 lần cắm rút ở dòng và điện áp danh định với cosφ = 0.8.
+• Độ tăng nhiệt độ đầu nối: Độ tăng nhiệt tại đầu nối ≤ 45K khi thử dòng điện định mức trong 1 giờ.
+• Lực rút phích cắm: Lực rút ra khỏi ổ cắm không nhỏ hơn lực tối thiểu (1.5 N - 4.0 N) và không vượt quá lực tối đa (40 N - 54 N).
+• Chịu điện áp thử nghiệm: Cách điện chịu đựng điện áp thử xoay chiều 2.000V trong 1 phút không bị đánh thủng.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 25:2025/BKHCN
+
+====================================================================================================

@@ -1,0 +1,21 @@
+====================================================================================================
+STT SHEET 2: 10
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5756:2017
+TÊN TIÊU CHUẨN: Mũ bảo hiểm cho người đi mô tô và xe máy - Yêu cầu kỹ thuật và phương pháp thử
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng kiểm tra khả năng chống cháy đối với các nhóm đồ chơi trẻ em có nguy cơ bắt cháy cao (trang phục hóa trang, râu tóc giả, lều chơi, nhà chơi bằng vải, đồ chơi nhồi bông...).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Đồ chơi nhỏ chiều dài dưới 30 mm không có phần vải nhô ra.
+• Sách bài học và bộ bài bằng giấy cứng thông thường.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Tốc độ cháy lan ngọn lửa tối đa (v_max): Trang phục hóa trang, râu tóc giả, lều chơi, đồ chơi nhồi bông không quá 30 mm/s.
+• Cấm tuyệt đối sử dụng Xenlulo Nitrat (Celluloid), vật liệu bùng cháy tức thì.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 2:2021/BKHCN
+
+====================================================================================================

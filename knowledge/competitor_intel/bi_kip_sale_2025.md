@@ -2,6 +2,12 @@
 
 Cẩm nang giao tiếp, giải đáp thắc mắc khách hàng và quy trình dòng tiền/thủ tục chính ngạch dành cho Nhân viên kinh doanh (Sales).
 
+> **Vũ khí cạnh tranh cốt lõi của Eureka**:  
+> 1. **9 năm công ty ủy thác nhập khẩu**: Bề dày kinh nghiệm thực chiến vững chắc, thương hiệu uy tín lâu năm.  
+> 2. **Đã quyết toán thuế định kỳ hàng năm**: Pháp nhân trong sạch, an toàn tuyệt đối qua các kỳ thanh tra - hậu kiểm 5 năm của Hải quan & Thuế.  
+> 3. **Hóa đơn đầy đủ chuẩn minh bạch**: 100% đúng tên hàng, đúng HS Code, chuẩn thuế suất, đầy đủ chứng từ gốc, dòng tiền Cty sang Cty (1 Sổ).  
+> 4. **Giá cước cố định theo hạng VIP**: Cơ chế khóa giá cước ổn định dài hạn, tuyệt đối không tăng giá ép cước mùa cao điểm, bảo vệ biên lợi nhuận giúp KH yên tâm kinh doanh.
+
 ---
 
 ## 1. BỘ KỊCH BẢN GIẢI ĐÁP & THUYẾT PHỤC KHÁCH HÀNG MỚI
@@ -19,14 +25,10 @@ Cẩm nang giao tiếp, giải đáp thắc mắc khách hàng và quy trình d�
 - **Phản hồi chuẩn**: *"Dạ, bên em có chính sách bồi thường rõ ràng được cam kết bằng văn bản hợp đồng:*
   - *Nếu mất hàng do lỗi vận chuyển: Eureka đền bù **100% giá trị hàng khai báo**.*
   - *Nếu hỏng hóc do va đập, bảo quản: Đền bù theo **mức độ thiệt hại thực tế** của hàng hóa.*
-  *SLA giải quyết đền bù của Eureka cực kỳ nhanh gọn trong vòng **1-2 ngày** nên anh/chị hoàn toàn yên tâm ạ!"*
+  *SLA phản hồi phương án xử lý của Eureka trong vòng **1-2 ngày** làm việc nên anh/chị hoàn toàn yên tâm ạ!"*
 
 ### 1.4. "Hàng nhạy cảm (pin, máy móc, thực phẩm...) có đi được không?"
-- **Phản hồi chuẩn**: *"Dạ, bên em vận chuyển chuyên nghiệp hàng nhạy cảm. Tuy nhiên để thông quan chính ngạch an toàn, chúng ta cần chuẩn bị hồ sơ cụ thể:*
-  - *Hàng pin, hóa chất: Cần bảng chỉ dẫn an toàn hóa chất (MSDS).*
-  - *Thực phẩm, mỹ phẩm: Cần làm kiểm dịch ATTP / công bố chất lượng.*
-  - *Máy móc, thiết bị cũ: Cần giám định tuổi máy và giấy phép nhập khẩu.*
-  *Anh/chị cho em xin chi tiết sản phẩm, em check chính sách hải quan và hướng dẫn chuẩn bị bộ hồ sơ chi tiết luôn cho mình nhé!"*
+- **Phản hồi chuẩn**: *"Dạ, Eureka có kinh nghiệm xử lý hàng đặc thù chính ngạch. Tuy nhiên, hàng nhạy cảm cần tuân thủ nghiêm ngặt chính sách quản lý chuyên ngành để đảm bảo thông quan an toàn. Anh/chị cho em xin chi tiết hình ảnh, thông số kỹ thuật và giấy tờ từ nhà sản xuất, em sẽ chuyển ngay cho bộ phận Kỹ thuật Hải quan (KTCN) và Chứng từ (DOC) của Eureka thẩm định chính sách mới nhất và phản hồi phương án trọn gói cụ thể cho anh/chị ngay trong ngày ạ!"*
 
 ### 1.5. "Quy trình vận chuyển gom cont (LCL) của bên em như thế nào?"
 - **Bước 1: Tiếp nhận & Kiểm tra**: Khách hàng cung cấp thông tin hàng (Chính sách hàng, HS Code, thương hiệu có bảo hộ hay không). Hai bên ký kết Hợp đồng nguyên tắc trước khi gửi hàng.
@@ -40,26 +42,21 @@ Cẩm nang giao tiếp, giải đáp thắc mắc khách hàng và quy trình d�
 
 ---
 
-## 2. QUY TRÌNH DÒNG TIỀN VÀ XUẤT HÓA ĐƠN 3 BƯỚC
+## 2. QUY TRÌNH DÒNG TIỀN VÀ XUẤT HÓA ĐƠN 100% CTY - CTY (PHƯƠNG ÁN 1 SỔ)
 
-Đối với dịch vụ nhập khẩu ủy thác, Sales phải giải thích rõ quy trình thanh toán minh bạch này cho doanh nghiệp khách hàng:
+Theo phương án thanh toán và khai báo 1 Sổ của Eureka, dòng tiền khách hàng **100% qua Công ty - Công ty** với chi phí hợp lý hợp lệ đã báo giá ban đầu (áp dụng cho cả xuất khẩu và nhập khẩu ủy thác qua Eureka):
 
-### Bước 1: Chuyển khoản thanh toán hộ cho Nhà cung cấp (Khoản 1)
-- Khách hàng chuyển khoản số tiền mua hàng bằng **VNĐ** từ **Tài khoản doanh nghiệp** của khách sang **Tài khoản doanh nghiệp của Eureka**.
-- Eureka thực hiện mua tệ (CNY) chính ngạch thông qua đại lý ủy thác để chuyển khoản cho nhà cung cấp Trung Quốc (yêu cầu không dùng tài khoản cá nhân).
+### Bước 1: Chuyển khoản thanh toán tiền mua hàng (Khoản 1)
+- Doanh nghiệp khách hàng chuyển khoản số tiền mua hàng bằng **VNĐ** từ **Tài khoản Doanh nghiệp của khách** sang **Tài khoản Doanh nghiệp của Eureka**.
+- Eureka thực hiện mua ngoại tệ thương mại chính ngạch để chuyển khoản thanh toán quốc tế hợp pháp cho nhà cung cấp Trung Quốc. Yêu cầu bắt buộc: Doanh nghiệp đứng tên nhận hóa đơn nào thì dùng tài khoản doanh nghiệp đó chuyển tiền, tuyệt đối không dùng tài khoản cá nhân.
 
-### Bước 2: Thanh toán tiền thuế và hàng hóa theo hóa đơn bán hàng (Khoản 2)
-- Sau khi hàng thông quan, Eureka xuất **Hóa đơn nháp** bao gồm tiền hàng + thuế VAT + thuế nhập khẩu nhập để khách hàng đối chiếu.
-- Khách hàng chuyển khoản thanh toán số tiền còn lại của hóa đơn:
+### Bước 2: Thanh toán phần còn lại theo Hóa đơn điện tử chính thức (Khoản 2)
+- Sau khi hàng hóa thông quan, Eureka cập nhật cước vận chuyển và chi phí dịch vụ hợp lý đã báo giá ban đầu để lập **Hóa đơn điện tử nháp** gửi khách hàng đối chiếu:
+  $$\text{Tổng tiền Hóa đơn} = \text{Tiền hàng} + \text{Thuế NK} + \text{Thuế GTGT} + \text{Cước vận chuyển CIF/DAP} + \text{Phí dịch vụ}$$
+- Doanh nghiệp khách hàng chuyển khoản số tiền còn lại của hóa đơn:
   $$\text{Khoản 2} = \text{Tổng tiền hóa đơn có thuế} - \text{Khoản 1}$$
-  chuyển trực tiếp vào tài khoản doanh nghiệp của Eureka. Eureka sẽ tiến hành xuất Hóa đơn điện tử chính thức.
-
-### Bước 3: Cân đối và cấn trừ công nợ dịch vụ vận chuyển
-Eureka cấn trừ tiền cước vận chuyển (đã tính ở Agent 1) với số dư/thiếu từ tiền hàng:
-- **Trường hợp 1 (Thu thêm)**: Nếu `Phí dịch vụ cước + thuế dịch vụ của Eureka > Khoản 2`
-  ➔ Khách hàng chuyển khoản phần thiếu hụt bằng tài khoản cá nhân sang tài khoản cá nhân của Eureka.
-- **Trường hợp 2 (Hoàn tiền)**: Nếu `Phí dịch vụ cước + thuế dịch vụ của Eureka < Khoản 2`
-  ➔ Eureka thực hiện hoàn trả lại phần tiền thừa bằng tài khoản cá nhân cho tài khoản cá nhân của khách hàng.
+  trực tiếp từ **Tài khoản Doanh nghiệp khách sang Tài khoản Doanh nghiệp Eureka**.
+- Eureka phát hành Hóa đơn điện tử chính thức qua cơ quan Thuế và tiến hành giao hàng kèm trọn bộ hồ sơ pháp lý chuẩn. Không có bước cấn trừ hay thu/hoàn tiền qua tài khoản cá nhân.
 
 ---
 

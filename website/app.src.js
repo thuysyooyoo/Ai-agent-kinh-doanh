@@ -418,6 +418,8 @@
           if (t.contract_mb)       localStorage.setItem('eureka_contract_mb_template_v4',       t.contract_mb);
           if (t.appendix_contract) localStorage.setItem('eureka_appendix_contract_template_v4', t.appendix_contract);
           if (t.appendix_po)       localStorage.setItem('eureka_appendix_po_template_v4',       t.appendix_po);
+          if (t.contract_ut)       localStorage.setItem('eureka_contract_ut_template_v4',       t.contract_ut);
+          if (t.appendix_ut)       localStorage.setItem('eureka_appendix_ut_template_v4',       t.appendix_ut);
           console.log('[Templates] Đã tải mẫu biểu mới nhất từ Google Sheets (get_data)');
         }
       }
@@ -430,6 +432,13 @@
 
   // ── [KIẾN TRÚC MỚI] Nguồn Sự Thật Duy Nhất: Tải trực tiếp 100% từ Supabase Core ──
   let _dataLoadedAfterLogin = false;
+  let _adminTariffsDirty = false;
+
+  function setAdminTariffsDirty(dirty) {
+    _adminTariffsDirty = !!dirty;
+    const ind = document.getElementById('tariffs-dirty-indicator');
+    if (ind) ind.style.display = _adminTariffsDirty ? 'inline-block' : 'none';
+  }
 
   async function _loadDataAfterLogin(force = false) {
     if (_dataLoadedAfterLogin && !force) return;
@@ -455,7 +464,7 @@
     // Cho phép lưu token Supabase trong LocalStorage để đồng bộ nhiều trình duyệt và duy trì đăng nhập mobile/mini-app
 
     try {
-      if (window.EurekaDB && window.EurekaDB.isConfigured()) {
+      if (window.EurekaDB && typeof window.EurekaDB.loadAllFromSupabase === 'function') {
         const sbData = await window.EurekaDB.loadAllFromSupabase();
         if (sbData) {
           console.log('[Supabase Core] Đã tải toàn bộ dữ liệu an toàn theo phân quyền ✅');
@@ -541,7 +550,9 @@
         if (isAdmin) {
           if (typeof renderUserList === 'function') renderUserList();
           if (typeof renderIpLogs === 'function') renderIpLogs();
-          if (typeof renderAdminTariffs === 'function') renderAdminTariffs();
+          const activeEl = document.activeElement;
+          const editingTariffs = _adminTariffsDirty || (activeEl && activeEl.closest && activeEl.closest('#admin-sub-tariff'));
+          if (typeof renderAdminTariffs === 'function' && !editingTariffs) renderAdminTariffs();
         }
         if (typeof autoUpdateLCLFields === 'function') autoUpdateLCLFields();
         if (typeof updateAllConversionNotes === 'function') updateAllConversionNotes();
@@ -613,8 +624,8 @@
   function getConvertedValueInVND(inputId) {
     const value = parseNum(document.getElementById(inputId)?.value) || 0;
     const currency = document.getElementById(inputId + '-currency')?.value || 'VND';
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
     if (currency === 'USD') return value * rateUSD;
     if (currency === 'RMB') return value * rateRMB;
     return value;
@@ -622,8 +633,8 @@
 
   // ── Utility: Update real-time conversion notes below input fields ──
   function updateAllConversionNotes() {
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
     const fields = [
       // LCL fields
@@ -670,8 +681,8 @@
 
   // ── Utility: Render Currency Conversion Notes Summary below LCL results ──
   function renderLCLCurrencyNotes(items) {
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
     const convNotes = [];
 
     // Check items
@@ -713,8 +724,8 @@
 
   // ── Utility: Render Currency Conversion Notes Summary below FCL results ──
   function renderFCLCurrencyNotes(items) {
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
     const convNotes = [];
 
     // Check items
@@ -850,23 +861,45 @@
 
   async function saveTariffs(tariffs) {
     localStorage.setItem('eureka_tariffs', JSON.stringify(tariffs));
-    if (window.EurekaDB && window.EurekaDB.isConfigured()) {
-      window.EurekaDB.syncTariffsToSupabase(tariffs);
+
+    // 1. Đồng bộ lên Supabase (SDK + REST fallback) và nhận kết quả
+    let sbRes = null;
+    if (window.EurekaDB && typeof window.EurekaDB.syncTariffsToSupabase === 'function') {
+      try {
+        sbRes = await window.EurekaDB.syncTariffsToSupabase(tariffs);
+      } catch (err) {
+        sbRes = { success: false, error: err.message };
+      }
     }
+
+    // 2. Đồng bộ lên Google Sheet
+    let sheetRes = null;
     if (GOOGLE_SHEET_URL) {
-      return await callSheetAPI({
-        action: 'save_tariffs',
-        phiUTBase: tariffs.phiUTBase,
-        riskThreshold: tariffs.riskThreshold,
-        riskRate: tariffs.riskRate,
-        cuerQTQC: tariffs.cuerQTQC,
-        cuerQTBT: tariffs.cuerQTBT,
-        vipRates: tariffs.vipRates,
-        flexibleM3: tariffs.flexibleM3,
-        flexibleKG: tariffs.flexibleKG
-      });
+      try {
+        sheetRes = await callSheetAPI({
+          action: 'save_tariffs',
+          phiUTBase: tariffs.phiUTBase,
+          riskThreshold: tariffs.riskThreshold,
+          riskRate: tariffs.riskRate,
+          cuerQTQC: tariffs.cuerQTQC,
+          cuerQTBT: tariffs.cuerQTBT,
+          vipRates: tariffs.vipRates,
+          flexibleM3: tariffs.flexibleM3,
+          flexibleKG: tariffs.flexibleKG
+        });
+      } catch (err) {
+        sheetRes = { success: false, error: err.message };
+      }
     }
-    return { success: true };
+
+    const isSheetSuccess = sheetRes && (sheetRes.success || sheetRes.status === 'success' || sheetRes.result === 'success');
+    const isSbSuccess = sbRes && sbRes.success;
+
+    return {
+      success: isSheetSuccess || isSbSuccess,
+      sb: sbRes,
+      sheet: sheetRes
+    };
   }
 
   function lookupFlexibleM3Rate(tariffs, route, cbm) {
@@ -965,7 +998,7 @@
         tabContents.forEach(c => c.classList.remove('active'));
         adminBtn.classList.add('active');
         document.getElementById('tab-admin').classList.add('active');
-        renderAdminTariffs();
+        if (!_adminTariffsDirty) renderAdminTariffs();
       });
     }
 
@@ -978,7 +1011,7 @@
         subContents.forEach(c => c.classList.remove('active'));
         btn.classList.add('active');
         document.getElementById(btn.dataset.subtab).classList.add('active');
-        if (btn.dataset.subtab === 'admin-sub-tariff') {
+        if (btn.dataset.subtab === 'admin-sub-tariff' && !_adminTariffsDirty) {
           renderAdminTariffs();
         }
         if (btn.dataset.subtab === 'admin-sub-tools') {
@@ -1100,8 +1133,8 @@
     const rows = document.querySelectorAll(`#${tbodyId} tr`);
     const items = [];
     
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
     rows.forEach(row => {
       const name = row.querySelector('[data-field="name"]')?.value || '';
@@ -1522,8 +1555,9 @@
     activeCalculationContext = {
       type: 'LCL',
       items: results,
+      originalItems: items,
       exchangeRate,
-      exchangeRateRMB: parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600,
+      exchangeRateRMB: parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975,
       totalAmount: results.reduce((sum, item) => sum + item.c16, 0)
     };
 
@@ -1660,8 +1694,9 @@
     activeCalculationContext = {
       type: 'FCL',
       items: results,
+      originalItems: items,
       exchangeRate,
-      exchangeRateRMB: parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600,
+      exchangeRateRMB: parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975,
       totalAmount: results.reduce((sum, item) => sum + item.c15, 0)
     };
 
@@ -1859,6 +1894,45 @@
     window._fclExchangeRate = exchangeRate;
   }
 
+  // ── Helper đảm bảo nạp thư viện XLSX an toàn (Multi-tier Local & CDN Fallback) ──
+  function ensureXLSX() {
+    if (typeof window.XLSX !== 'undefined' && window.XLSX && window.XLSX.utils) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const sources = [
+        'xlsx.full.min.js',
+        'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+        'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+        'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'
+      ];
+      let idx = 0;
+      function tryNext() {
+        if (typeof window.XLSX !== 'undefined' && window.XLSX && window.XLSX.utils) {
+          resolve(true);
+          return;
+        }
+        if (idx >= sources.length) {
+          resolve(false);
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = sources[idx++];
+        s.async = false;
+        s.onload = () => {
+          if (typeof window.XLSX !== 'undefined' && window.XLSX && window.XLSX.utils) {
+            resolve(true);
+          } else {
+            tryNext();
+          }
+        };
+        s.onerror = () => tryNext();
+        document.head.appendChild(s);
+      }
+      tryNext();
+    });
+  }
+
   // ── EXCEL EXPORT (SheetJS - Khai Báo Hải Quan dựa theo muchangmau.xlsx) ──
   async function exportDeclarationExcel(type) {
     const results = type === 'LCL' ? window._lclResults : window._fclResults;
@@ -1867,9 +1941,13 @@
       return;
     }
     
-    if (typeof XLSX === 'undefined') {
-      showToast('Đang tải thư viện Excel...', 'error');
-      return;
+    if (typeof XLSX === 'undefined' || !window.XLSX || !window.XLSX.utils) {
+      showToast('Đang tải thư viện Excel...', 'info');
+      const ok = await ensureXLSX();
+      if (!ok) {
+        showToast('Không thể tải thư viện Excel. Vui lòng kiểm tra kết nối mạng.', 'error');
+        return;
+      }
     }
 
     try {
@@ -2358,8 +2436,8 @@
     const items = Array.isArray(entry.items) ? entry.items : [];
 
     // Restore exchange rates
-    document.getElementById('exchange-rate').value = entry.exchangeRate || '25.400';
-    document.getElementById('exchange-rate-rmb').value = entry.exchangeRateRMB || '3.600';
+    document.getElementById('exchange-rate').value = entry.exchangeRate || '26.500';
+    document.getElementById('exchange-rate-rmb').value = entry.exchangeRateRMB || '3.975';
 
     // Switch to correct tab
     if (entry.type === 'LCL') {
@@ -2600,8 +2678,8 @@
       let amountToSubtract = item.amount;
 
       if (targetCurrencySelect && targetCurrencySelect.value !== 'VND') {
-        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
         if (targetCurrencySelect.value === 'USD') {
           amountToSubtract = item.amount / rateUSD;
         } else if (targetCurrencySelect.value === 'RMB') {
@@ -2651,8 +2729,8 @@
       const noteVal = noteInput ? noteInput.value.trim() : '';
 
       if (targetInput) {
-        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
         let amountInVND = amountVal;
         let baseInVND = finalBaseVal;
@@ -2734,8 +2812,8 @@
       const noteVal = noteInput ? noteInput.value.trim() : '';
 
       if (targetInput) {
-        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+        const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+        const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
         let amountInVND = amountVal;
         let baseInVND = finalBaseVal;
@@ -3936,8 +4014,9 @@
     });
     flexKGBody.innerHTML = flexKGHTML;
 
-    // Format money on blur
+    // Format money on blur & track unsaved edits
     document.querySelectorAll('.config-input').forEach(input => {
+      input.addEventListener('input', () => setAdminTariffsDirty(true));
       input.addEventListener('blur', () => {
         const val = parseNum(input.value);
         const key = input.getAttribute('data-vip-key') || input.getAttribute('data-flex-kg-key');
@@ -3947,6 +4026,13 @@
           input.value = formatVND(val);
         }
       });
+    });
+    ['cfg-phi-ut-base', 'cfg-risk-threshold', 'cfg-risk-rate', 'cfg-phi-vc-tq-qc', 'cfg-phi-vc-tq-bt'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !el.dataset.dirtyBound) {
+        el.dataset.dirtyBound = '1';
+        el.addEventListener('input', () => setAdminTariffsDirty(true));
+      }
     });
   }
 
@@ -3988,18 +4074,30 @@
 
     const res = await saveTariffs(tariffs);
     if (res && res.success) {
-      showToast('Đã lưu cấu hình bảng phí và đồng bộ Google Sheet thành công!', 'success');
+      setAdminTariffsDirty(false);
+      const sbOk = res.sb && res.sb.success;
+      const sheetOk = res.sheet && (res.sheet.success || res.sheet.status === 'success' || res.sheet.result === 'success');
+      if (sbOk && sheetOk) {
+        showToast('Đã lưu bảng phí & đồng bộ Supabase + Google Sheet thành công!', 'success');
+      } else if (sbOk) {
+        showToast('Đã lưu cấu hình và cập nhật Supabase thành công!', 'success');
+      } else if (sheetOk) {
+        const sbErr = (res.sb && res.sb.error) ? res.sb.error : 'Không kết nối được Supabase (thử tải lại trang hoặc đăng nhập lại)';
+        showToast('Đã lưu Google Sheet (Supabase chưa nhận: ' + sbErr + ')', 'warning');
+      } else {
+        showToast('Đã lưu cấu hình bảng phí thành công!', 'success');
+      }
     } else {
-      const err = res ? (res.error || res.message) : 'Không kết nối được Google Sheet';
-      showToast('Đã lưu nội bộ (Chưa đồng bộ Google Sheet: ' + err + ')', 'warning');
+      const err = (res && res.sb && res.sb.error) || (res && res.sheet && (res.sheet.error || res.sheet.message)) || 'Không thể đồng bộ máy chủ';
+      showToast('Đã lưu nội bộ (Chưa đồng bộ máy chủ: ' + err + ')', 'warning');
     }
     autoUpdateLCLFields();
   }
 
   // ── Print PDF Quotation ──
   function getSharedCostsWithComments(type) {
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
     const items = [];
     if (type === 'LCL') {
@@ -4066,8 +4164,8 @@
       return;
     }
 
-    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 25900;
-    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3600;
+    const rateUSD = parseNum(document.getElementById('exchange-rate')?.value) || 26500;
+    const rateRMB = parseNum(document.getElementById('exchange-rate-rmb')?.value) || 3975;
 
     const loggedUser = (localStorage.getItem('eureka_logged_in_user') || sessionStorage.getItem('eureka_logged_in_user'));
     let creator = 'Quản trị viên';
@@ -4492,7 +4590,15 @@
   }
 
   // ── Import & Export Excel Mat Hang ──
-  function downloadExcelTemplate() {
+  async function downloadExcelTemplate() {
+    if (typeof XLSX === 'undefined' || !window.XLSX || !window.XLSX.utils) {
+      showToast('Đang chuẩn bị thư viện Excel, vui lòng đợi giây lát...', 'info');
+      const ok = await ensureXLSX();
+      if (!ok) {
+        showToast('Không thể tải thư viện Excel. Vui lòng kiểm tra kết nối mạng.', 'error');
+        return;
+      }
+    }
     const headers = [
       "Tên mặt hàng",
       "Số lượng",
@@ -4517,7 +4623,15 @@
     showToast("Đã tải tệp mẫu Excel thành công!", "success");
   }
 
-  function handleExcelImport(file, type) {
+  async function handleExcelImport(file, type) {
+    if (typeof XLSX === 'undefined' || !window.XLSX || !window.XLSX.utils) {
+      showToast('Đang chuẩn bị thư viện Excel, vui lòng đợi giây lát...', 'info');
+      const ok = await ensureXLSX();
+      if (!ok) {
+        showToast('Không thể tải thư viện Excel. Vui lòng kiểm tra kết nối mạng.', 'error');
+        return;
+      }
+    }
     const reader = new FileReader();
     reader.onload = function(e) {
       try {
@@ -4640,9 +4754,8 @@
   async function resetAdminTariffs() {
     if (confirm('Bạn có chắc muốn khôi phục bảng phí về mặc định ban đầu?')) {
       localStorage.removeItem('eureka_tariffs');
-      if (GOOGLE_SHEET_URL) {
-        await saveTariffs(DEFAULT_TARIFFS);
-      }
+      await saveTariffs(DEFAULT_TARIFFS);
+      setAdminTariffsDirty(false);
       renderAdminTariffs();
       showToast('Đã khôi phục bảng phí mặc định', 'success');
       autoUpdateLCLFields();
@@ -5262,6 +5375,197 @@
   </tr>
 </table>`;
 
+  const DEFAULT_CONTRACT_UT_TEMPLATE = `<h1 style="text-align: center; font-size: 13pt;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</h1>
+<p style="text-align: center; font-weight: bold; margin-bottom: 2pt;">Độc lập – Tự do – Hạnh phúc</p>
+<p style="text-align: center; margin-top: 0; margin-bottom: 18pt;">-------------------------------------------</p>
+
+<h1 style="text-align: center; font-size: 14pt; margin-bottom: 3pt;">HỢP ĐỒNG ỦY THÁC</h1>
+<p style="text-align: center; font-style: italic; margin-bottom: 6pt;">Số: {SO_HD}</p>
+<p style="text-align: right; font-style: italic; margin-bottom: 14pt;">Hà Nội, {NGAY_KY}</p>
+
+<p class="bold" style="margin-top: 10pt; text-transform: uppercase;">BÊN A: BÊN ỦY THÁC</p>
+<p><b>Cá nhân/Công ty:</b> {BUYER_NAME}</p>
+<p><b>Đại diện là:</b> {BUYER_REP} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Chức vụ:</b> {BUYER_POSITION}</p>
+<p><b>Địa chỉ:</b> {BUYER_ADDR}</p>
+<p><b>Điện thoại:</b> {BUYER_PHONE} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Mã số thuế:</b> {BUYER_TAX}</p>
+<p><b>Email:</b> {BUYER_EMAIL}</p>
+<p><b>Số căn cước công dân:</b> .............................. &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Ngày cấp:</b> ..............................</p>
+
+<p class="bold" style="margin-top: 12pt; text-transform: uppercase;">BÊN B: BÊN NHẬN ỦY THÁC</p>
+<p><b>Công ty:</b> {SELLER_NAME}</p>
+<p><b>Địa chỉ trụ sở chính:</b> {SELLER_ADDR}</p>
+<p><b>Địa chỉ văn phòng giao dịch:</b> {SELLER_OFFICE}</p>
+<p><b>Điện thoại:</b> {SELLER_PHONE}</p>
+<p><b>Mã số thuế:</b> {SELLER_TAX}</p>
+<p><b>Số tài khoản:</b> {SELLER_BANK}</p>
+<p><b>Ngân hàng:</b> {SELLER_BANK_NAME}</p>
+<p><b>Người đại diện:</b> {SELLER_REP} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Chức vụ:</b> {SELLER_POSITION}</p>
+
+<p class="italic" style="margin-top: 10pt;">Sau khi bàn bạc, thỏa thuận, hai bên đồng ý ký kết hợp đồng dịch vụ với các điều khoản như sau:</p>
+
+<h2>ĐIỀU 1: NỘI DUNG ỦY THÁC</h2>
+<p>- Bên A ủy thác cho Bên B nhập khẩu những mặt hàng được đính kèm ở Phụ lục Hợp đồng này được coi là một phần không thể tách rời theo từng lô hàng.</p>
+<p>- Địa điểm giao hàng: địa điểm do Bên A cung cấp.</p>
+
+<h2>ĐIỀU 2: PHƯƠNG THỨC THANH TOÁN</h2>
+<p>- Chi phí thủ tục nhập khẩu: theo file đính kèm.</p>
+<p>- Tỉ giá: theo tỉ giá tại thời điểm phát hành hóa đơn.</p>
+<p class="bold">Thanh toán:</p>
+<p>- Bên A thanh toán 100% giá trị lô hàng cho Bên B theo hợp đồng thương mại quốc tế đã ký với nhà cung cấp trước khi nhà cung cấp giao hàng.</p>
+<p>- Bên A thanh toán 100% tiền thuế theo tờ khai hải quan ngay trước khi thông quan/giải phóng hàng hóa.</p>
+<p>- Bên A thanh toán Chi phí vận chuyển và phí dịch vụ ngay khi ký giao nhận vào biên bản giao hàng qua tài khoản:</p>
+<p style="margin-left: 20pt; margin-bottom: 2pt;"><b>Chủ TK: CÔNG TY TNHH XNK VÀ THƯƠNG MẠI EUREKA</b></p>
+<p style="margin-left: 20pt; margin-bottom: 2pt;"><b>Số tài khoản: 68681688</b></p>
+<p style="margin-left: 20pt; margin-bottom: 2pt;"><b>Ngân hàng: TECHCOMBANK Chi nhánh: Hà Nội</b></p>
+<p style="margin-left: 20pt;"><b>NỘI DUNG: THANH TOÁN THEO ĐƠN HÀNG “{SO_PO}”</b></p>
+
+<h2>ĐIỀU 3: QUYỀN LỢI VÀ TRÁCH NHIỆM CÁC BÊN</h2>
+<p class="bold">3.1. QUYỀN LỢI VÀ TRÁCH NHIỆM BÊN A</p>
+<p>- Thông báo cho Bên B kế hoạch cụ thể xếp hàng chậm nhất 03 ngày trước ngày xe chạy.</p>
+<p>- Trước thời điểm đóng container, Bên A phải thông báo đầy đủ chi tiết hàng hóa, tên hàng, số lượng hàng, tính chất thông tin kỹ thuật hàng hóa, thông tin nhà sản xuất và các chứng từ hồ sơ liên quan đến lô hàng.</p>
+<p>- Chịu trách nhiệm về tính chất của hàng hóa và các chứng từ của hàng hóa. Mọi chi phí phát sinh ngoài do thông tin không đúng của Bên A cung cấp, Bên A sẽ phải chịu hoàn toàn trách nhiệm.</p>
+<p>- Chịu trách nhiệm tự đóng gói, chèn lót, dán nhãn đúng quy định vận chuyển quốc tế sao cho phù hợp với tính chất, chủng loại hàng hóa trước khi giao hàng cho Bên B để đảm bảo an toàn hàng hóa trong quá trình vận chuyển bình thường.</p>
+<p>- Thông báo đầy đủ bằng văn bản cho Bên B nếu như có thay đổi về nội dung, địa điểm, thời gian giao hàng, phương thức giao nhận và vận chuyển.</p>
+<p>- Trong trường hợp thời gian làm thủ tục thông quan và vận chuyển hàng quá thời gian cam kết với lí do lỗi Bên A cung cấp sai, thiếu, không kịp thời thông tin lô hàng như đã cam kết như trên, Bên A phải tự chịu hoàn toàn mọi trách nhiệm và chi phí phát sinh thêm (như chi phí phạt, phí lưu hàng, lưu xe phát sinh thêm ngoài dự kiến).</p>
+<p>- Mua bảo hiểm cho hàng hóa.</p>
+<p>- Bên A tự chịu trách nhiệm vận chuyển hàng hóa đến kho theo yêu cầu địa chỉ của Bên B cung cấp để Bên B làm thủ tục thông quan hàng hóa (đối với hàng gom container). Trong trường hợp Bên A không thể tự chịu trách nhiệm đến kho yêu cầu thì Bên B có thể hỗ trợ phương án vận chuyển thay thế (không bắt buộc).</p>
+<p>- Hỗ trợ và cùng Bên B giải quyết những vướng mắc phát sinh trong quá trình thực hiện.</p>
+<p>- Thanh toán tiền cước, thuế, phí dịch vụ cho Bên B đúng theo quy định tại Điều 2 của hợp đồng.</p>
+<p>- Trong trường hợp Bên A nhận hàng trước, trả tiền sau cho Bên B, xin vui lòng cung cấp thêm cho Bên B hình ảnh giấy tờ tùy thân của Bên A (căn cước công dân hoặc hộ chiếu) kèm với giấy cam kết thanh toán tiền hàng theo thỏa thuận với nhân viên kinh doanh của Bên B để lưu trữ giấy tờ. Bên B cam kết lưu giữ bí mật thông tin của Bên A, không cung cấp bất cứ thông tin nào cho bên thứ 3 mà không được sự đồng ý của Bên A. Mọi vấn đề phát sinh liên quan đến quyền lợi của Bên A do Bên B làm lộ thông tin cho bên thứ 3, Bên B sẽ chịu toàn bộ trách nhiệm trước pháp luật.</p>
+
+<p class="bold">3.2. QUYỀN LỢI VÀ TRÁCH NHIỆM BÊN B</p>
+<p>- Chịu trách nhiệm nhập khẩu, vận chuyển quốc tế, kiểm đếm lại số lượng kiện hàng tại kho (không kiểm đếm và không chịu trách nhiệm chất lượng của sản phẩm bên trong kiện, trừ trường hợp khách hàng sử dụng dịch vụ kiểm đếm hàng, dịch vụ mua hàng hộ với nguồn hàng do Bên B giới thiệu).</p>
+<p>- Cung cấp chứng từ giấy tờ liên quan đến lô hàng (hợp đồng, hóa đơn thương mại, PKL, TKHQ...) theo yêu cầu của Bên A đã đề nghị trong khi làm thủ tục nhập khẩu.</p>
+<p>- Trực tiếp thanh toán hộ với nhà cung cấp nếu có.</p>
+<p>- Trực tiếp tham gia kiểm soát quá trình vận chuyển hàng hóa từ nước ngoài về Việt Nam.</p>
+<p>- Thời gian vận chuyển cam kết từ 7-15 ngày (trừ trường hợp bất khả kháng) kể từ khi hàng hóa bắt đầu đóng lên container.</p>
+<p>- Quá thời gian cam kết, Bên B phải đền bù 5% tiền vận chuyển cho ngày thứ 1, 10% vận chuyển cho ngày thứ 2, 20% tiền vận chuyển cho ngày thứ 3, 30% tiền vận chuyển cho ngày thứ 4, 50% tiền vận chuyển cho ngày thứ 5, 50% tiền vận chuyển cho ngày thứ 6 và 100% tiền vận chuyển sau một tuần.</p>
+<p>- Có trách nhiệm thông tin cho Bên A bằng điện thoại, fax, email về quá trình chuyên chở cho đến khi hàng tới cảng/sân bay đích. Mọi thay đổi về lịch trình của hàng hóa thực tế Bên B sẽ thông báo cho Bên A bằng văn bản.</p>
+<p>- Tạo điều kiện thuận lợi để Bên A nhanh chóng nhận hàng khi hàng đến.</p>
+<p>- Bảo vệ quyền lợi, bí mật hàng hóa, thông tin kinh doanh của Bên A.</p>
+
+<h2>ĐIỀU 4: TRƯỜNG HỢP XẢY RA HƯ HỎNG, TỔN THẤT HÀNG HÓA</h2>
+<p class="bold">4.1. Địa điểm đóng hàng và Phạm vi chịu trách nhiệm:</p>
+<p class="bold">a) Trường hợp hàng gom đóng tại kho tập kết quốc tế của Bên B (tại Trung Quốc):</p>
+<p>Bên B chịu trách nhiệm bồi thường thiệt hại đối với sản phẩm thực tế bên trong kiện hàng theo mức bồi thường quy định tại Khoản 4.2 Điều này, với điều kiện Bên A tuân thủ đúng quy cách đóng gói quy định tại Khoản 4.3 và thực hiện đầy đủ thủ tục, thời hạn khiếu nại quy định tại Khoản 4.4 Điều này.</p>
+<p class="bold">b) Trường hợp hàng gom đóng tại kho CFS của Cảng biển, Cảng cạn, kho Hãng tàu hoặc kho của Bên thứ ba (bao gồm nhà cung cấp) (không đóng tại kho của Bên B):</p>
+<p>Do nghiệp vụ bốc xếp, phân loại và đóng ghép hàng vào container tại kho cảng do đơn vị vận hành cảng/hãng tàu độc quyền thực hiện, khi xảy ra tổn thất, hư hỏng hàng hóa:</p>
+<p>- Bên A có trách nhiệm làm việc trực tiếp với đơn vị Bảo hiểm hàng hóa để yêu cầu bồi thường thiệt hại theo Hợp đồng/Đơn bảo hiểm hàng hóa;</p>
+<p>- Bên B có trách nhiệm phối hợp cung cấp các chứng từ vận tải, biên bản bất thường và biên bản giám định của Cảng (như Tally sheet, Cargo Damage Report, Discrepancy Record) để Bên A hoàn thiện hồ sơ khiếu nại bảo hiểm;</p>
+<p>- Bên B được miễn trừ trách nhiệm bồi thường tài chính trực tiếp, trừ trường hợp Bên A chứng minh được tổn thất phát sinh hoàn toàn do lỗi trực tiếp của Bên B trong chặng vận chuyển do Bên B trực tiếp điều hành (Bên B được loại trừ trách nhiệm nếu tổn thất do các trường hợp bất khả kháng theo Điều 6).</p>
+
+<p class="bold">4.2. Nguyên tắc bồi thường và Loại trừ trách nhiệm đối với vỏ bao bì (áp dụng cho TH a, Khoản 4.1 Điều 4):</p>
+<p><b>a) Căn cứ bồi thường:</b> Mức bồi thường chỉ áp dụng cho sản phẩm thực tế bên trong kiện hàng bị hư hỏng, căn cứ theo tên hàng hóa và giá trị khai thuế của số lượng hàng hóa đó trên tờ khai hải quan hợp lệ (mức bồi thường tối đa bằng 100% giá trị khai thuế của số hàng bị hư hỏng thực tế). Trường hợp hàng hóa bị thất lạc hoặc mất nguyên kiện trong quá trình vận chuyển về kho Việt Nam, Bên B có trách nhiệm bồi thường 100% giá trị khai thuế của kiện hàng bị mất đó.</p>
+<p><b>b) Loại trừ trách nhiệm đối với vỏ bao bì ngoài:</b> Do đặc thù phương thức vận chuyển hàng gom container phải bốc xếp, nâng hạ và chuyển tải (cross-docking/transshipment) qua nhiều phương tiện, Bên B hoàn toàn không chịu trách nhiệm bồi thường đối với các hư hại, trầy xước, rách mép hoặc móp méo của vỏ thùng carton, hộp giấy, bao bì bảo vệ bên ngoài nếu sản phẩm thực tế bên trong vẫn nguyên vẹn và sử dụng được bình thường.</p>
+<p><b>c) Nhu cầu bảo vệ bao bì thương mại:</b> Trường hợp Bên A có nhu cầu giữ nguyên vẹn vỏ hộp bán lẻ (retail box/gift box) vì mục đích thương mại, Bên A bắt buộc phải thông báo trước bằng văn bản cho Bên B, đồng thời tự chi trả chi phí gia cố pallet, chèn lót chống sốc hoặc mua bảo hiểm hàng hóa riêng.</p>
+<p><b>d) Miễn trừ khi kiện hàng nguyên trạng:</b> Trường hợp kiện hàng khi bàn giao còn nguyên đai, nguyên kiện, niêm phong và vỏ ngoài không có dấu vết biến dạng cấu trúc do va đập, Bên B hoàn toàn không chịu trách nhiệm đối với bất kỳ lỗi kỹ thuật hoặc hư hại nào của sản phẩm bên trong.</p>
+
+<p class="bold">4.3. Quy định đối với Hàng hóa rủi ro cao và Tiêu chuẩn đóng gói quốc tế:</p>
+<p class="bold">a) Danh mục hàng hóa rủi ro cao bao gồm:</p>
+<p>- Hàng dễ vỡ: Đồ thủy tinh, gốm, sứ, đá tự nhiên/nhân tạo, thạch cao, bóng đèn, màn hình hiển thị, trang sức mỹ nghệ tinh xảo, mô hình chi tiết nhỏ, đồ điện tử... hoặc các loại hàng có tính chất tương tự.</p>
+<p>- Hàng có kết cấu rỗng bên trong dễ bị biến dạng do chịu lực nén tự nhiên khi xếp chồng tầng: Thùng rỗng, hộp nhựa rỗng, vỏ chai lọ rỗng, vali rỗng, vỏ hộp quà tặng hoặc sản phẩm có khoảng trống lớn bên trong không có khung chịu lực... hoặc các loại hàng có tính chất tương tự.</p>
+<p>- Các mặt hàng có bao bì in biểu tượng cảnh báo dễ vỡ hoặc hàng quà tặng đặc thù.</p>
+<p class="bold">b) Tiêu chuẩn đóng gói bắt buộc: Đối với các mặt hàng thuộc Danh mục quy định tại Điểm a Khoản này, Bên A có nghĩa vụ thông báo bằng văn bản cho Bên B trước khi giao hàng vào kho và bắt buộc phải áp dụng các tiêu chuẩn đóng gói vận tải quốc tế sau:</p>
+<p class="italic">- Vật liệu bao gói và cố định: Đóng trong thùng gỗ kín hoặc khung gỗ giằng chéo đạt tiêu chuẩn hun trùng quốc tế ISPM 15 (hoặc ván ép công nghiệp), hoặc cố định chắc chắn trên pallet phẳng theo tiêu chuẩn ISO 6780 có quấn màng co PE và đai nẹp chịu lực;</p>
+<p class="italic">- Chèn lót chống sốc: Bên trong từng kiện phải được chèn lót xốp định hình (EPS/EPE), màng khí chống sốc triệt tiêu toàn bộ khoảng trống tự do, đáp ứng khả năng chịu rung lắc và va đập theo tiêu chuẩn thử nghiệm ISTA 3A;</p>
+<p class="italic">- Ký mã hiệu cảnh báo: Dán nhãn cảnh báo trực quan quốc tế theo tiêu chuẩn ISO 780 (bao gồm biểu tượng Dễ vỡ - Fragile, Chiều thẳng đứng - This Way Up, Không xếp chồng - Do Not Stack) ở các mặt của kiện hàng.</p>
+<p><b>c) Miễn trừ trách nhiệm do vi phạm quy cách:</b> Nếu Bên A không thông báo trước cho Bên B về tính chất hàng hóa rủi ro cao, hoặc không chấp hành đúng các tiêu chuẩn đóng gói quy định tại Điểm b Khoản này, Bên A phải tự chịu 100% rủi ro và tổn thất phát sinh; Bên B hoàn toàn được miễn trừ trách nhiệm bồi thường.</p>
+
+<p class="bold">4.4. Thời hạn, Bằng chứng và Thủ tục giải quyết khiếu nại:</p>
+<p class="bold">a) Đối với hư hỏng ngoại quan nhìn thấy được (móp méo, rách vỡ vỏ ngoài):</p>
+<p>Bên A hoặc người đại diện nhận hàng của Bên A bắt buộc phải đồng kiểm tra với nhân viên giao hàng và ghi nhận chi tiết nội dung tổn thất trực tiếp vào Biên bản bàn giao hàng hóa (POD) ngay tại thời điểm nhận hàng. Mọi khiếu nại về hư hỏng ngoại quan sau khi Bên A đã ký nhận bàn giao nguyên vẹn đều không có giá trị pháp lý để xem xét giải quyết.</p>
+<p class="bold">b) Đối với hư hỏng ẩn tì bên trong kiện hàng:</p>
+<p>Bên A phải gửi văn bản khiếu nại chính thức cho Bên B trong thời hạn tối đa là 07 ngày kể từ thời điểm nhận hàng. Hồ sơ khiếu nại chỉ hợp lệ khi cung cấp đầy đủ các chứng cứ sau:</p>
+<p>- Video quay liền mạch toàn bộ quá trình mở kiện hàng (Unboxing video không cắt ghép), thể hiện rõ mã vận đơn/ký hiệu kiện hàng từ lúc còn nguyên tem đai niêm phong cho đến khi mở ra thấy sản phẩm bên trong bị hư hỏng;</p>
+<p>- Hình ảnh chụp cận cảnh chi tiết hư hỏng và hình ảnh tổng thể của kiện hàng;</p>
+<p>- Bảng kê chi tiết số lượng và giá trị thiệt hại tương ứng theo tờ khai hải quan.</p>
+<p><b>c) Hiệu lực miễn trừ do quá hạn:</b> Quá thời hạn 07 ngày nêu trên hoặc Bên A không cung cấp được video, hình ảnh hợp lệ theo quy định tại Điểm b Khoản này, Bên B được coi là đã hoàn thành đầy đủ nghĩa vụ giao hàng đúng phẩm chất và hoàn toàn được miễn trừ mọi trách nhiệm bồi thường.</p>
+
+<h2>ĐIỀU 5: ĐIỀU KHOẢN PHỤ VÀ PHẠT VI PHẠM HỢP ĐỒNG, TRANH CHẤP</h2>
+<p>- Bên vi phạm hợp đồng phải chịu phạt và bồi thường thiệt hại trực tiếp cho bên kia do sự vi phạm hợp đồng gây ra.</p>
+<p>- Nếu Bên A thanh toán chậm hơn so với thời gian quy định trong hợp đồng thì Bên A phải trả cho Bên B số tiền phạt bằng 0,05% tổng giá trị thanh toán chậm cho mỗi ngày chậm thanh toán, thời điểm tính chậm thanh toán xác định theo ngày, tháng ký vào biên bản giao hàng.</p>
+<p>- Nếu một trong hai bên không thực hiện hoặc thực hiện không đầy đủ các điều khoản quy định trong hợp đồng mà gây thiệt hại cho bên kia, bên bị thiệt hại có quyền yêu cầu phía bên kia bồi hoàn các khoản thiệt hại theo quy định của pháp luật.</p>
+<p>Nếu quá hạn thanh toán 15 ngày, Bên B có quyền:</p>
+<p>- Tạm giữ các hàng hóa của các đơn hàng khác đang trong quá trình xử lý;</p>
+<p>- Tiến hành các biện pháp pháp lý để thu hồi công nợ;</p>
+<p>- Yêu cầu Bên A bồi thường các chi phí liên quan đến việc thu hồi nợ.</p>
+<p>Nếu Bên A quá hạn thanh toán quá 60 ngày, Bên B có toàn quyền bán thanh lý hoặc phát mại lô hàng đang lưu giữ để cấn trừ nợ gốc, tiền lãi phạt và chi phí lưu kho.</p>
+<p>Mọi tranh chấp phát sinh trong quá trình thực hiện hợp đồng này nếu xảy ra sẽ được hai bên hiệp thương giải quyết. Nếu không giải quyết được, hai bên sẽ đưa ra giải quyết tại Tòa án có thẩm quyền tại Hà Nội. Hai bên có trách nhiệm thi hành phán quyết của Tòa án, chi phí do bên thua kiện chịu.</p>
+
+<h2>ĐIỀU 6: BẤT KHẢ KHÁNG</h2>
+<p>Bất cứ bên nào cũng có quyền từ chối thực hiện các nghĩa vụ nêu trong hợp đồng này trong trường hợp xảy ra các sự kiện bất khả kháng như: Chiến tranh, đình công, động đất, thiên tai, hỏa hoạn, lũ lụt, bão táp, bệnh dịch hay bất cứ sự kiện khác mà các bên không có khả năng kiểm soát, hãng tàu delay ngày tàu chạy, kiểm hóa... Mọi trường hợp xảy ra được coi là bất khả kháng sẽ được các bên thông báo với nhau bằng văn bản trong ngày hoặc chậm nhất là 3 ngày kể từ khi trường hợp được xem là bất khả kháng xảy ra.</p>
+
+<h2>ĐIỀU 7: CÁC ĐIỀU KHOẢN KHÁC</h2>
+<p class="bold italic">7.1. Giá cả, nội dung và phương thức giao nhận vận chuyển thuộc hợp đồng này áp dụng cho các loại hàng hóa theo thông lệ vận chuyển Quốc tế.</p>
+<p class="bold">7.2. Hai bên cam kết thực hiện theo đúng các điều khoản và điều kiện trong hợp đồng này. Mọi sửa đổi, bổ sung phải được hai bên nhất trí và soạn thảo bằng văn bản.</p>
+<p class="bold">7.3. Hợp đồng này có hiệu lực từ {NGAY_KY} đến {NGAY_HET_HAN}.</p>
+<p>Sau thời hạn này nếu không bên nào có khiếu nại nào, hợp đồng sẽ tự động được thanh lý.</p>
+<p>Hợp đồng được lập thành 02 (hai) bản có giá trị pháp lý như nhau, mỗi bên giữ 01 (một) bản.</p>
+
+<table style="border: none; margin-top: 24pt; width: 100%;">
+  <tr style="border: none;">
+    <td style="border: none; width: 50%; text-align: center; font-weight: bold; font-size: 12pt;">ĐẠI DIỆN BÊN A</td>
+    <td style="border: none; width: 50%; text-align: center; font-weight: bold; font-size: 12pt;">ĐẠI DIỆN BÊN B</td>
+  </tr>
+  <tr style="border: none;">
+    <td style="border: none; text-align: center; font-style: italic; font-size: 10pt; height: 70pt; vertical-align: top;">(Ký, ghi rõ họ tên và đóng dấu)</td>
+    <td style="border: none; text-align: center; font-style: italic; font-size: 10pt; height: 70pt; vertical-align: top;">(Ký, ghi rõ họ tên và đóng dấu)</td>
+  </tr>
+</table>`;
+
+  const DEFAULT_APPENDIX_UT_TEMPLATE = `<h1 style="text-align: center; font-size: 13pt;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</h1>
+<p style="text-align: center; font-weight: bold; margin-bottom: 2pt;">Độc lập - Tự do - Hạnh phúc</p>
+<p style="text-align: center; margin-top: 0; margin-bottom: 18pt;">-------------------------------------------</p>
+
+<h1 style="text-align: center; font-size: 14pt; margin-bottom: 3pt;">PHỤ LỤC HỢP ĐỒNG ỦY THÁC</h1>
+<p style="text-align: center; font-style: italic; margin-bottom: 6pt;">Số: PLHĐ-{SO_HD}</p>
+<p style="text-align: right; font-style: italic; margin-bottom: 12pt;">Hà Nội, {NGAY_KY}</p>
+
+<p>Căn cứ theo Hợp đồng ủy thác số <b>{SO_HD}</b> đã ký {NGAY_KY}.</p>
+
+<p class="bold" style="margin-top: 10pt; text-transform: uppercase;">BÊN A: BÊN ỦY THÁC</p>
+<p>1. <b>Cá nhân/Công ty:</b> {BUYER_NAME}</p>
+<p>2. <b>Địa chỉ:</b> {BUYER_ADDR}</p>
+<p>3. <b>Điện thoại:</b> {BUYER_PHONE} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Mã số thuế:</b> {BUYER_TAX}</p>
+<p>4. <b>Người đại diện:</b> {BUYER_REP} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Chức vụ:</b> {BUYER_POSITION}</p>
+<p>5. <b>Email:</b> {BUYER_EMAIL}</p>
+<p>6. <b>Số CMND/CCCD:</b> .............................. &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Số tài khoản:</b> ..............................</p>
+
+<p class="bold" style="margin-top: 12pt; text-transform: uppercase;">BÊN B: BÊN NHẬN ỦY THÁC</p>
+<p><b>Công ty:</b> {SELLER_NAME}</p>
+<p><b>Địa chỉ trụ sở chính:</b> {SELLER_ADDR}</p>
+<p><b>Địa chỉ văn phòng giao dịch:</b> {SELLER_OFFICE}</p>
+<p><b>Điện thoại:</b> {SELLER_PHONE}</p>
+<p><b>Mã số thuế:</b> {SELLER_TAX}</p>
+<p><b>Số tài khoản:</b> {SELLER_BANK}</p>
+<p><b>Ngân hàng:</b> {SELLER_BANK_NAME}</p>
+<p><b>Người đại diện:</b> {SELLER_REP} &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; <b>Chức vụ:</b> {SELLER_POSITION}</p>
+
+<p style="margin-top: 10pt;">Sau khi xem xét, thỏa thuận hai bên đã đi đến thống nhất ký Phụ lục hợp đồng số <b>PLHĐ-{SO_HD}</b> về chi tiết sản phẩm và chi phí dịch vụ đối với hợp đồng đã ký số <b>{SO_HD}</b>, {NGAY_KY}, cụ thể như sau:</p>
+
+<h2>ĐIỀU 1: THÔNG TIN SẢN PHẨM</h2>
+{ITEMS_TABLE_ORIGINAL}
+
+<h2>ĐIỀU 2: CHI TIẾT CHI PHÍ</h2>
+{COSTS_TABLE_QUOTATION}
+
+<h2>ĐIỀU 3. ĐIỀU KHOẢN CHUNG</h2>
+<p>- Báo giá này áp dụng cho số lượng hàng được thỏa thuận và thống nhất tại Điều 1, bất cứ thay đổi về số lượng, chủng loại, thông tin hàng, Bên A sẽ chịu toàn bộ trách nhiệm và chi phí phát sinh thêm.</p>
+<p>- Quyền và nghĩa vụ của mỗi bên được quy định trong hợp đồng số <b>{SO_HD}</b>.</p>
+<p>- Phụ lục này là một phần không thể tách rời của Hợp đồng Ủy thác số <b>{SO_HD}</b> và có giá trị kể từ ngày ký.</p>
+<p>- Phụ lục hợp đồng được lập thành 02 bản, có nội dung &amp; giá trị pháp lý như nhau, mỗi bên giữ 01 bản.</p>
+
+<table style="border: none; margin-top: 24pt; width: 100%;">
+  <tr style="border: none;">
+    <td style="border: none; width: 50%; text-align: center; font-weight: bold; font-size: 12pt;">ĐẠI DIỆN BÊN A</td>
+    <td style="border: none; width: 50%; text-align: center; font-weight: bold; font-size: 12pt;">ĐẠI DIỆN BÊN B</td>
+  </tr>
+  <tr style="border: none;">
+    <td style="border: none; text-align: center; font-style: italic; font-size: 10pt; height: 70pt; vertical-align: top;">(Ký, ghi rõ họ tên và đóng dấu)</td>
+    <td style="border: none; text-align: center; font-style: italic; font-size: 10pt; height: 70pt; vertical-align: top;">(Ký, ghi rõ họ tên và đóng dấu)</td>
+  </tr>
+</table>`;
+
   function getSellerInfo() {
     try {
       const data = localStorage.getItem('eureka_contract_seller_info');
@@ -5339,6 +5643,20 @@
     localStorage.setItem('eureka_appendix_po_template_v4', tpl);
   }
 
+  function getContractUTTemplate() {
+    return localStorage.getItem('eureka_contract_ut_template_v4') || DEFAULT_CONTRACT_UT_TEMPLATE;
+  }
+  function saveContractUTTemplate(tpl) {
+    localStorage.setItem('eureka_contract_ut_template_v4', tpl);
+  }
+
+  function getAppendixUTTemplate() {
+    return localStorage.getItem('eureka_appendix_ut_template_v4') || DEFAULT_APPENDIX_UT_TEMPLATE;
+  }
+  function saveAppendixUTTemplate(tpl) {
+    localStorage.setItem('eureka_appendix_ut_template_v4', tpl);
+  }
+
   // ── Sync templates TO Google Sheets ──
   async function syncTemplatesToSheet() {
     if (!GOOGLE_SHEET_URL) return;
@@ -5347,7 +5665,9 @@
       po:          getPOTemplate(),
       contract_mb: getContractMBTemplate(),
       appendix_contract: getAppendixContractTemplate(),
-      appendix_po: getAppendixPOTemplate()
+      appendix_po: getAppendixPOTemplate(),
+      contract_ut: getContractUTTemplate(),
+      appendix_ut: getAppendixUTTemplate()
     };
     try {
       const res = await callSheetAPI({ action: 'save_templates', templates });
@@ -5374,6 +5694,8 @@
         if (t.contract_mb)       { localStorage.setItem('eureka_contract_mb_template_v4',       t.contract_mb); }
         if (t.appendix_contract) { localStorage.setItem('eureka_appendix_contract_template_v4', t.appendix_contract); }
         if (t.appendix_po)       { localStorage.setItem('eureka_appendix_po_template_v4',       t.appendix_po); }
+        if (t.contract_ut)       { localStorage.setItem('eureka_contract_ut_template_v4',       t.contract_ut); }
+        if (t.appendix_ut)       { localStorage.setItem('eureka_appendix_ut_template_v4',       t.appendix_ut); }
         console.log('[Templates] Đã tải mẫu biểu mới nhất từ Google Sheets');
       }
     } catch (e) {
@@ -5506,6 +5828,225 @@
     return html;
   }
 
+  function formatOriginalCurrency(val, curr) {
+    const n = Number(val) || 0;
+    if (curr === 'VND' || !curr) return formatVND(n) + ' ₫';
+    return n.toLocaleString('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' ' + curr;
+  }
+
+  function generateOriginalItemsHTMLTable(originalItems, fallbackItems, type) {
+    const liveItems = (!originalItems || !originalItems.length)
+      ? readItems(type === 'FCL' ? 'fcl-items-body' : 'lcl-items-body')
+      : originalItems;
+    const sourceItems = (liveItems && liveItems.length) ? liveItems : (fallbackItems || []);
+
+    let html = `<table style="width: 100%; border-collapse: collapse; margin-top: 8pt; margin-bottom: 10pt; font-size: 10.5pt;">
+      <thead>
+        <tr>
+          <th style="border: 1px solid black; padding: 6px; text-align: center; width: 42px;">STT</th>
+          <th style="border: 1px solid black; padding: 6px; text-align: left;">Tên hàng</th>
+          <th style="border: 1px solid black; padding: 6px; text-align: right; width: 145px;">Đơn giá (nguyên giá)</th>
+          <th style="border: 1px solid black; padding: 6px; text-align: center; width: 75px;">Số lượng</th>
+          <th style="border: 1px solid black; padding: 6px; text-align: right; width: 170px;">Tổng giá trị</th>
+        </tr>
+      </thead>
+      <tbody>`;
+
+    let totalVND = 0;
+    let totalQty = 0;
+    const currencies = new Set();
+    let totalRawSameCurr = 0;
+
+    sourceItems.forEach((item, index) => {
+      const qty = Number(item.qty) || 0;
+      const curr = item.currency || 'VND';
+      const rawTotal = item.rawValue !== undefined ? Number(item.rawValue) || 0 : Number(item.c1 || item.value || 0);
+      const valVND = item.value !== undefined ? Number(item.value) || 0 : Number(item.c1 || 0);
+      const unitOrig = qty > 0 ? rawTotal / qty : 0;
+
+      totalQty += qty;
+      totalVND += valVND;
+      currencies.add(curr);
+      totalRawSameCurr += rawTotal;
+
+      const unitDisplay = curr !== 'VND' && qty > 0
+        ? `${formatOriginalCurrency(unitOrig, curr)}<br><span style="font-size:9pt; color:#444;">(${formatVND(valVND / qty)} ₫)</span>`
+        : formatOriginalCurrency(unitOrig, curr);
+
+      const totalDisplay = curr !== 'VND'
+        ? `${formatOriginalCurrency(rawTotal, curr)}<br><span style="font-size:9pt; color:#444;">(${formatVND(valVND)} ₫)</span>`
+        : formatOriginalCurrency(rawTotal, curr);
+
+      html += `<tr>
+        <td style="border: 1px solid black; padding: 6px; text-align: center;">${index + 1}</td>
+        <td style="border: 1px solid black; padding: 6px; text-align: left;">${item.name || 'Hàng hóa'}</td>
+        <td style="border: 1px solid black; padding: 6px; text-align: right;">${unitDisplay}</td>
+        <td style="border: 1px solid black; padding: 6px; text-align: center;">${qty.toLocaleString('vi-VN')}</td>
+        <td style="border: 1px solid black; padding: 6px; text-align: right;">${totalDisplay}</td>
+      </tr>`;
+    });
+
+    let grandTotalDisplay = `${formatVND(totalVND)} ₫`;
+    if (currencies.size === 1) {
+      const onlyCurr = Array.from(currencies)[0];
+      if (onlyCurr !== 'VND') {
+        grandTotalDisplay = `${formatOriginalCurrency(totalRawSameCurr, onlyCurr)} (${formatVND(totalVND)} ₫)`;
+      }
+    }
+
+    html += `<tr>
+      <td colspan="3" style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold;">Tổng cộng:</td>
+      <td style="border: 1px solid black; padding: 6px; text-align: center; font-weight: bold;">${totalQty.toLocaleString('vi-VN')}</td>
+      <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold;">${grandTotalDisplay}</td>
+    </tr>
+    <tr>
+      <td colspan="5" style="border: 1px solid black; padding: 6px; text-align: left; font-style: italic; font-weight: bold;">Bằng chữ (quy đổi VNĐ): ${docSoTiengViet(totalVND)}</td>
+    </tr>
+    </tbody></table>`;
+
+    return html;
+  }
+
+  function generateQuotationCostsHTMLTable(type, config) {
+    const getSelectText = (id) => {
+      const el = document.getElementById(id);
+      return el ? (el.options[el.selectedIndex]?.text || el.value || '') : '';
+    };
+
+    const origList = (config.originalItems && config.originalItems.length) ? config.originalItems : (config.items || []);
+    const goodsNames = origList.map(i => i.name).filter(Boolean).join(', ') || 'Hàng hóa ủy thác';
+
+    let routeInfoRows = '';
+    if (type === 'LCL') {
+      const whCn = getSelectText('lcl-kho-tq') || 'Kho Trung Quốc';
+      const method = getSelectText('lcl-duong-vc') || 'Đường bộ';
+      const cbm = document.getElementById('lcl-so-khoi')?.value || '0';
+      const kg = document.getElementById('lcl-so-kg')?.value || '0';
+      routeInfoRows = `
+        <tr>
+          <td style="border: 1px solid black; padding: 5px; width: 50%;"><b>Tên hàng:</b> ${goodsNames}</td>
+          <td style="border: 1px solid black; padding: 5px; width: 50%;"><b>Điểm lấy hàng:</b> ${whCn} (${method})</td>
+        </tr>
+        <tr>
+          <td style="border: 1px solid black; padding: 5px;"><b>Thông số lô hàng:</b> ${cbm} m³ | ${kg} kg</td>
+          <td style="border: 1px solid black; padding: 5px;"><b>Điểm giao hàng:</b> </td>
+        </tr>`;
+    } else {
+      routeInfoRows = `
+        <tr>
+          <td style="border: 1px solid black; padding: 5px; width: 50%;"><b>Tên hàng:</b> ${goodsNames}</td>
+          <td style="border: 1px solid black; padding: 5px; width: 50%;"><b>Hình thức:</b> Hàng nguyên container (FCL)</td>
+        </tr>
+        <tr>
+          <td style="border: 1px solid black; padding: 5px;"><b>Tỷ giá tạm tính:</b> 1 USD = ${formatVND(config.exchangeRate || 26500)} ₫ | 1 RMB = ${formatVND(config.exchangeRateRMB || 3975)} ₫</td>
+          <td style="border: 1px solid black; padding: 5px;"><b>Điểm giao hàng:</b> </td>
+        </tr>`;
+    }
+
+    const sharedCosts = getSharedCostsWithComments(type);
+    const accumulations = type === 'LCL' ? (window._lclAccumulations || []) : (window._fclAccumulations || []);
+
+    let costRowsHTML = '';
+    let totalCostsVND = 0;
+
+    if (sharedCosts.length === 0) {
+      costRowsHTML = `<tr>
+        <td colspan="2" style="border: 1px solid black; padding: 6px; text-align: center; font-style: italic;">Chưa có khoản phí dịch vụ theo lô được nhập</td>
+      </tr>`;
+    } else {
+      sharedCosts.forEach(sc => {
+        totalCostsVND += sc.valVND || 0;
+        const subFees = accumulations.filter(item => item.targetId === sc.id);
+
+        let extraHTML = '';
+        if (sc.curr && sc.curr !== 'VND') {
+          extraHTML += `<div style="font-size: 9.5pt; color: #444;">(${formatOriginalCurrency(sc.rawVal, sc.curr)})</div>`;
+        }
+        if (sc.comment) {
+          extraHTML += `<div style="font-size: 9.5pt; font-style: italic; color: #333;">Ghi chú: ${sc.comment}</div>`;
+        }
+        if (subFees.length > 0) {
+          subFees.forEach(sf => {
+            const sfValStr = sf.accCurrency && sf.accCurrency !== 'VND'
+              ? `+${Number(sf.accAmount).toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${sf.accCurrency} (${formatVND(sf.amount)} ₫)`
+              : `+${formatVND(sf.amount)} ₫`;
+            extraHTML += `<div style="font-size: 9.5pt; margin-left: 10pt; color: #333;">• ${sf.note || 'Chi tiết'}: ${sfValStr}</div>`;
+          });
+        }
+
+        costRowsHTML += `<tr>
+          <td style="border: 1px solid black; padding: 6px; text-align: left;">
+            <b>${sc.name}</b>
+            ${extraHTML}
+          </td>
+          <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold; width: 170px;">${formatVND(sc.valVND)} ₫</td>
+        </tr>`;
+      });
+    }
+
+    const results = config.items || [];
+    const totalTaxNK = results.reduce((sum, r) => {
+      const base = type === 'LCL' ? (r.c9 || 0) : (r.c8 || 0);
+      return sum + base * (r.taxNK || 0);
+    }, 0);
+    const totalTaxOther = results.reduce((sum, r) => {
+      const base = type === 'LCL' ? (r.c9 || 0) : (r.c8 || 0);
+      return sum + (base + base * (r.taxNK || 0)) * (r.taxOther || 0);
+    }, 0);
+    const totalVat = results.reduce((sum, r) => sum + (type === 'LCL' ? (r.c14 || 0) : (r.c13 || 0)), 0);
+
+    const taxNoteHTML = `<div style="font-size: 9.5pt; font-style: italic; color: #555;">(Thuế tạm tính dựa trên tỉ giá tạm tính)</div>`;
+    const taxRowsHTML = `
+      <tr>
+        <td style="border: 1px solid black; padding: 6px; text-align: left;">
+          <b>Tổng thuế nhập khẩu</b>
+          ${taxNoteHTML}
+        </td>
+        <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold; width: 170px;">${formatVND(totalTaxNK)} ₫</td>
+      </tr>
+      <tr>
+        <td style="border: 1px solid black; padding: 6px; text-align: left;">
+          <b>Tổng thuế khác</b>
+          ${taxNoteHTML}
+        </td>
+        <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold; width: 170px;">${formatVND(totalTaxOther)} ₫</td>
+      </tr>
+      <tr>
+        <td style="border: 1px solid black; padding: 6px; text-align: left;">
+          <b>Tổng thuế VAT</b>
+          ${taxNoteHTML}
+        </td>
+        <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold; width: 170px;">${formatVND(totalVat)} ₫</td>
+      </tr>`;
+
+    const totalCostsAndTaxesVND = totalCostsVND + totalTaxNK + totalTaxOther + totalVat;
+
+    return `<table style="width: 100%; border-collapse: collapse; margin-top: 8pt; margin-bottom: 6pt; font-size: 10.5pt;">
+      ${routeInfoRows}
+    </table>
+    <table style="width: 100%; border-collapse: collapse; margin-top: 4pt; margin-bottom: 8pt; font-size: 10.5pt;">
+      <thead>
+        <tr>
+          <th style="border: 1px solid black; padding: 6px; text-align: left; text-transform: uppercase;">CHI TIẾT PHÍ THEO LÔ</th>
+          <th style="border: 1px solid black; padding: 6px; text-align: right; width: 170px;">Thành tiền (VNĐ)</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${costRowsHTML}
+        ${taxRowsHTML}
+        <tr>
+          <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold;">Tổng cộng chi phí dịch vụ &amp; thuế tạm tính:</td>
+          <td style="border: 1px solid black; padding: 6px; text-align: right; font-weight: bold; color: #d4572a;">${formatVND(totalCostsAndTaxesVND)} ₫</td>
+        </tr>
+        <tr>
+          <td colspan="2" style="border: 1px solid black; padding: 6px; text-align: left; font-style: italic; font-weight: bold;">Bằng chữ: ${docSoTiengViet(totalCostsAndTaxesVND)}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p style="font-style: italic; margin-top: 8pt; margin-bottom: 3pt;">1. Tỉ giá tạm tính: Theo tỷ giá Ngân hàng Vietcombank trong ngày báo giá. <span style="color: #dc2626;">Giá xuất hóa đơn theo tỉ giá thực tế ngày xuất hóa đơn.</span></p>
+    <p style="font-style: italic; margin-top: 0; margin-bottom: 8pt;">2. Phí trên chưa bao gồm phí khác: tham vấn giá, chi phí ngoài phát sinh khác... (nếu có).</p>`;
+  }
+
   function exportContractOrPO(docType, config) {
     const seller = getSellerInfo();
     let template = '';
@@ -5532,6 +6073,14 @@
       template = getAppendixPOTemplate();
       title = 'Phụ lục đơn hàng';
       filename = `Phu_Luc_Don_Dat_Hang_${config.poNo || 'ERK'}.docx`;
+    } else if (docType === 'contract_ut') {
+      template = getContractUTTemplate();
+      title = 'Hợp đồng ủy thác';
+      filename = `Hop_Dong_Uy_Thac_${config.contractNo || 'ERK'}.docx`;
+    } else if (docType === 'appendix_ut') {
+      template = getAppendixUTTemplate();
+      title = 'Phụ lục hợp đồng ủy thác';
+      filename = `Phu_Luc_HDUT_${config.contractNo || 'ERK'}.docx`;
     }
 
     let dateStr = config.date || '';
@@ -5539,15 +6088,23 @@
       const now = new Date();
       dateStr = `ngày ${now.getDate()} tháng ${now.getMonth() + 1} năm ${now.getFullYear()}`;
     }
+    let expiryDateStr = 'ngày .... tháng .... năm ......';
+    const dateMatch = dateStr.match(/ngày\s+(\d+)\s+tháng\s+(\d+)\s+năm\s+(\d{4})/i);
+    if (dateMatch) {
+      expiryDateStr = `ngày ${dateMatch[1]} tháng ${dateMatch[2]} năm ${parseInt(dateMatch[3], 10) + 1}`;
+    }
 
     const tableHTML = generateItemsHTMLTable(config.items, config.type);
-    const rateUSDStr = formatVND(config.exchangeRate || 25900) + ' ₫';
-    const rateRMBStr = formatVND(config.exchangeRateRMB || 3600) + ' ₫';
+    const originalTableHTML = generateOriginalItemsHTMLTable(config.originalItems, config.items, config.type);
+    const quotationCostsHTML = generateQuotationCostsHTMLTable(config.type, config);
+    const rateUSDStr = formatVND(config.exchangeRate || 26500) + ' ₫';
+    const rateRMBStr = formatVND(config.exchangeRateRMB || 3975) + ' ₫';
 
     const replacements = {
       '{SO_HD}': config.contractNo || '______',
       '{SO_PO}': config.poNo || '______',
       '{NGAY_KY}': dateStr,
+      '{NGAY_HET_HAN}': expiryDateStr,
       '{SELLER_NAME}': seller.name || '',
       '{SELLER_ADDR}': seller.address || '',
       '{SELLER_OFFICE}': seller.office || '',
@@ -5565,6 +6122,8 @@
       '{BUYER_PHONE}': config.buyerPhone || '',
       '{BUYER_EMAIL}': config.buyerEmail || '',
       '{ITEMS_TABLE}': tableHTML,
+      '{ITEMS_TABLE_ORIGINAL}': originalTableHTML,
+      '{COSTS_TABLE_QUOTATION}': quotationCostsHTML,
       '{TOTAL_AMOUNT_VND}': formatVND(config.totalAmount),
       '{TOTAL_AMOUNT_WORDS_VND}': docSoTiengViet(config.totalAmount),
       '{EXCHANGE_RATE_USD}': rateUSDStr,
@@ -5833,6 +6392,7 @@ ${content}
     const config = {
       type: activeCalculationContext.type,
       items: activeCalculationContext.items,
+      originalItems: activeCalculationContext.originalItems,
       exchangeRate: activeCalculationContext.exchangeRate,
       exchangeRateRMB: activeCalculationContext.exchangeRateRMB,
       totalAmount: activeCalculationContext.totalAmount,
@@ -5882,12 +6442,22 @@ ${content}
     if (!localStorage.getItem('eureka_appendix_po_template_v4')) {
       localStorage.setItem('eureka_appendix_po_template_v4', DEFAULT_APPENDIX_PO_TEMPLATE);
     }
+    if (!localStorage.getItem('eureka_contract_ut_template_v4')) {
+      localStorage.setItem('eureka_contract_ut_template_v4', DEFAULT_CONTRACT_UT_TEMPLATE);
+    }
+    if (!localStorage.getItem('eureka_appendix_ut_template_v4')) {
+      localStorage.setItem('eureka_appendix_ut_template_v4', DEFAULT_APPENDIX_UT_TEMPLATE);
+    }
 
     document.getElementById('cfg-contract-nt-template').value = getContractNTTemplate();
     document.getElementById('cfg-po-template').value = getPOTemplate();
     document.getElementById('cfg-contract-mb-template').value = getContractMBTemplate();
         document.getElementById('cfg-appendix-contract-template').value = getAppendixContractTemplate();
     document.getElementById('cfg-appendix-po-template').value = getAppendixPOTemplate();
+    const cfgContractUtEl = document.getElementById('cfg-contract-ut-template');
+    if (cfgContractUtEl) cfgContractUtEl.value = getContractUTTemplate();
+    const cfgAppendixUtEl = document.getElementById('cfg-appendix-ut-template');
+    if (cfgAppendixUtEl) cfgAppendixUtEl.value = getAppendixUTTemplate();
 
     const sellerForm = document.getElementById('seller-info-form');
     if (sellerForm) {
@@ -5916,11 +6486,15 @@ ${content}
         const contractMbTpl = document.getElementById('cfg-contract-mb-template').value;
         const appendixContractTpl = document.getElementById('cfg-appendix-contract-template').value;
         const appendixPoTpl = document.getElementById('cfg-appendix-po-template').value;
+        const contractUtEl = document.getElementById('cfg-contract-ut-template');
+        const appendixUtEl = document.getElementById('cfg-appendix-ut-template');
         saveContractNTTemplate(contractNtTpl);
         savePOTemplate(poTpl);
         saveContractMBTemplate(contractMbTpl);
         saveAppendixContractTemplate(appendixContractTpl);
         saveAppendixPOTemplate(appendixPoTpl);
+        if (contractUtEl) saveContractUTTemplate(contractUtEl.value);
+        if (appendixUtEl) saveAppendixUTTemplate(appendixUtEl.value);
         showToast('Đang lưu và đồng bộ lên Google Sheets...', 'info');
         await syncTemplatesToSheet();
         showToast('Đã lưu mẫu HĐ/PO và đồng bộ lên Google Sheets thành công!', 'success');
@@ -5978,6 +6552,30 @@ ${content}
           document.getElementById('cfg-appendix-po-template').value = DEFAULT_APPENDIX_PO_TEMPLATE;
           saveAppendixPOTemplate(DEFAULT_APPENDIX_PO_TEMPLATE);
           showToast('Đã khôi phục mẫu phụ lục đơn hàng gốc!', 'success');
+        }
+      });
+    }
+
+    const btnResetContractUT = document.getElementById('btn-reset-contract-ut-tpl');
+    if (btnResetContractUT) {
+      btnResetContractUT.addEventListener('click', () => {
+        if (confirm('Bạn có chắc muốn khôi phục mẫu hợp đồng ủy thác gốc (30.10.2026)?')) {
+          const el = document.getElementById('cfg-contract-ut-template');
+          if (el) el.value = DEFAULT_CONTRACT_UT_TEMPLATE;
+          saveContractUTTemplate(DEFAULT_CONTRACT_UT_TEMPLATE);
+          showToast('Đã khôi phục mẫu hợp đồng ủy thác gốc!', 'success');
+        }
+      });
+    }
+
+    const btnResetAppendixUT = document.getElementById('btn-reset-appendix-ut-tpl');
+    if (btnResetAppendixUT) {
+      btnResetAppendixUT.addEventListener('click', () => {
+        if (confirm('Bạn có chắc muốn khôi phục mẫu phụ lục hợp đồng ủy thác gốc?')) {
+          const el = document.getElementById('cfg-appendix-ut-template');
+          if (el) el.value = DEFAULT_APPENDIX_UT_TEMPLATE;
+          saveAppendixUTTemplate(DEFAULT_APPENDIX_UT_TEMPLATE);
+          showToast('Đã khôi phục mẫu phụ lục hợp đồng ủy thác gốc!', 'success');
         }
       });
     }
@@ -6231,6 +6829,20 @@ ${content}
         triggerDocumentDownload('appendix_po');
       });
     }
+
+    const btnDownloadContractUT = document.getElementById('btn-download-word-contract-ut');
+    if (btnDownloadContractUT) {
+      btnDownloadContractUT.addEventListener('click', () => {
+        triggerDocumentDownload('contract_ut');
+      });
+    }
+
+    const btnDownloadAppendixUT = document.getElementById('btn-download-word-appendix-ut');
+    if (btnDownloadAppendixUT) {
+      btnDownloadAppendixUT.addEventListener('click', () => {
+        triggerDocumentDownload('appendix_ut');
+      });
+    }
   }
 
   // ── Init ──
@@ -6329,9 +6941,17 @@ ${content}
     if (saveTariffsBtn) {
       saveTariffsBtn.addEventListener('click', saveAdminTariffs);
     }
+    const saveTariffsBtnBottom = document.getElementById('save-tariffs-btn-bottom');
+    if (saveTariffsBtnBottom) {
+      saveTariffsBtnBottom.addEventListener('click', saveAdminTariffs);
+    }
     const resetTariffsBtn = document.getElementById('reset-tariffs-btn');
     if (resetTariffsBtn) {
       resetTariffsBtn.addEventListener('click', resetAdminTariffs);
+    }
+    const resetTariffsBtnBottom = document.getElementById('reset-tariffs-btn-bottom');
+    if (resetTariffsBtnBottom) {
+      resetTariffsBtnBottom.addEventListener('click', resetAdminTariffs);
     }
 
     // ── Excel Template & Import Event Listeners ──

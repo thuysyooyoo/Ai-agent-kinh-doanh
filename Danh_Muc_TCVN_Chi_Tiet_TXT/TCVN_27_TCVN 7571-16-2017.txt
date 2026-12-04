@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 27
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7571-16:2017
+TÊN TIÊU CHUẨN: Thép hình cán nóng - Phần 16: Thép chữ H - Kích thước và đặc tính mặt cắt
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho dòng thép hình chữ H cán nóng sử dụng làm cột, dầm chịu lực lớn trong xây dựng kết cấu thép.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Dầm chữ H chế tạo bằng phương pháp hàn ghép.
+• Thanh thép tạo hình nguội.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Quy định kích thước danh định và sai lệch cho phép (dung sai chiều cao, chiều rộng cánh).
+• Khối lượng tính toán trên 1 mét chiều dài.
+• Các thông số cơ học của mặt cắt (momen quán tính, bán kính quán tính).
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: Nghị định 37/2026/NĐ-CP
+
+====================================================================================================

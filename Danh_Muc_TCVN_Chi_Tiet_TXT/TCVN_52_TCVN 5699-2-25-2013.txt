@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 52
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 5699-2-25:2013
+TÊN TIÊU CHUẨN: Thiết bị điện gia dụng - An toàn - Phần 2-25: Yêu cầu cụ thể đối với lò vi sóng
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng đối với lò vi sóng dùng trong gia đình (bao gồm cả lò vi sóng kết hợp nướng).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Lò vi sóng thương mại công suất cực lớn.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Giới hạn rò rỉ bức xạ vi sóng ra ngoài vỏ lò không vượt quá 50 W/m².
+• Cơ chế khóa cửa tầng an toàn kép tự động cắt điện phát sóng ngay khi cửa lò được mở.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 4:2009/BKHCN
+
+====================================================================================================

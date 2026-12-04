@@ -1,0 +1,19 @@
+====================================================================================================
+STT SHEET 2: 69
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7492-2:2010
+TÊN TIÊU CHUẨN: Tương thích điện từ - Yêu cầu đối với thiết bị điện gia dụng - Phần 2: Miễn nhiễm
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định yêu cầu miễn nhiễm nhiễu điện từ đối với các thiết bị điện gia dụng có động cơ.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Các thiết bị mạng viễn thông công cộng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Đảm bảo thiết bị hoạt động ổn định không bị lỗi xung đột hoặc tự ngắt khi có xung điện đột ngột.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 9:2012/BKHCN
+
+====================================================================================================

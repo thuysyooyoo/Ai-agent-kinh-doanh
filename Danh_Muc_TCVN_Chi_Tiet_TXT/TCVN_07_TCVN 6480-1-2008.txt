@@ -1,0 +1,24 @@
+====================================================================================================
+STT SHEET 2: 07
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 6480-1:2008
+TÊN TIÊU CHUẨN: Bộ đóng cắt dùng cho hệ thống lắp đặt điện cố định trong gia đình và các hệ thống tương tự - Phần 1: Yêu cầu chung
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho các công tắc đóng cắt thao tác bằng tay (cố định trên tường hoặc tủ điện) dùng cho mạch điện xoay chiều AC hạ áp không vượt quá 440V, dòng điện danh định không vượt quá 63A trong công trình dân dụng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Công tắc lắp đặt tích hợp bên trong thiết bị điện gia dụng (TCVN 5699-1).
+• Cầu dao/Áptômát tự động chống dòng rò (TCVN 6951 / TCVN 6418).
+• Bộ đóng cắt công nghiệp dòng lớn (IEC 60947).
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Vận hành bình thường (Thử độ bền): Chịu được 40.000 lần đóng cắt liên tục dưới dòng và điện áp danh định với cosφ = 0.6.
+• Độ tăng nhiệt độ đầu nối: Độ tăng nhiệt tại các đầu nối dây không vượt quá 45K khi cho dòng định mức chạy qua.
+• Thử nhiệt & chống cháy vỏ nhựa: Vượt qua thử nén viên bi nhiệt (Ball pressure) ở 125°C và thử dây nóng đỏ (Glow-wire) ở 850°C đối với bộ phận giữ phần mang điện.
+• Chịu điện áp thử nghiệm: Cách điện chịu đựng điện áp xoay chiều 2.000V trong 1 phút.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 25:2025/BKHCN
+
+====================================================================================================

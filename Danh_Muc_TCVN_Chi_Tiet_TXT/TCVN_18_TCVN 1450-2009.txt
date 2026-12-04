@@ -1,0 +1,23 @@
+====================================================================================================
+STT SHEET 2: 18
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 1450:2009
+TÊN TIÊU CHUẨN: Gạch rỗng đất sét nung - Yêu cầu kỹ thuật
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho các loại gạch xây dựng có độ rỗng (lỗ) làm bằng đất sét nung (thường dùng xây tường ngăn, tường bao).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Gạch đặc đất sét nung (TCVN 1451).
+• Gạch bê tông, gạch không nung.
+• Gạch trang trí nghệ thuật.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Phân loại theo mác cường độ nén: M50, M75, M100, M150.
+• Độ hút nước ≤ 16%.
+• Sai lệch kích thước cho phép: chiều dài ± 6mm, chiều rộng ± 4mm, chiều dày ± 3mm.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 16:2023/BXD
+
+====================================================================================================

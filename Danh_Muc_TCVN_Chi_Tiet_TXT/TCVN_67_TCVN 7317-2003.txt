@@ -1,0 +1,20 @@
+====================================================================================================
+STT SHEET 2: 67
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7317:2003
+TÊN TIÊU CHUẨN: Thiết bị công nghệ thông tin - Đặc tính miễn nhiễm - Giới hạn và phương pháp đo
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định yêu cầu về khả năng miễn nhiễm (chống chịu nhiễu) điện từ của thiết bị CNTT.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thiết bị y tế chẩn đoán chuyên dụng.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Khả năng chịu phóng tĩnh điện (ESD) khi chạm tay trực tiếp.
+• Khả năng chịu sụt áp nhanh và chịu từ trường tần số nguồn điện.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 9:2012/BKHCN, QCVN 132:2022/BTTTT, QCVN 118:2018/BTTTT
+
+====================================================================================================

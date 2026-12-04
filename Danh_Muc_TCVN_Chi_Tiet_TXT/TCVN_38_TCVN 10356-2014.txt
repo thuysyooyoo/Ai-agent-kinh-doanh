@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 38
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 10356:2014
+TÊN TIÊU CHUẨN: Thép không gỉ cán nóng - Kích thước và dung sai
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Quy định các sai lệch kích thước hình học cho thép không gỉ được sản xuất bằng phương pháp cán nóng thông dụng.
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Thép tạo hình nguội.
+• Thép hợp kim dụng cụ đặc biệt.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Dung sai chiều rộng và chiều dài tấm thép cán nóng.
+• Giới hạn độ cong lưỡi liềm và độ không vuông góc của cạnh cắt.
+• Kiểm tra chất lượng bề mặt khuyết tật.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 20:2019/BKHCN
+
+====================================================================================================

@@ -15,7 +15,11 @@
 
 ### 1.2 Phạm vi
 
-Chỉ áp dụng với **hàng hóa đóng gói từ kho của Eureka**. Hàng FCL/LCL từ NCC gửi thẳng KH không thuộc phạm vi bảo hiểm.
+Chỉ áp dụng với **hàng hóa đóng gói từ kho của Eureka**. Hàng FCL/LCL từ NCC gửi thẳng KH không thuộc phạm vi bảo hiểm do Eureka trực tiếp bảo đảm.
+
+**Cập nhật theo HĐUT 30/10/2026 (Điều 4.1.b & 4.2.c):**
+- Với hàng gom/đóng tại **kho CFS Cảng biển, Cảng cạn, kho Hãng tàu hoặc kho Bên thứ ba (bao gồm NCC)**: KH làm việc trực tiếp với đơn vị Bảo hiểm hàng hóa theo HĐ/Đơn bảo hiểm; Operations & Docs của Eureka có trách nhiệm phối hợp cung cấp chứng từ vận tải, biên bản bất thường và biên bản giám định của Cảng (**Tally sheet, Cargo Damage Report, Discrepancy Record**) để KH hoàn thiện hồ sơ claim BH. Eureka miễn trừ bồi thường tài chính trực tiếp (trừ lỗi trực tiếp chứng minh được trên chặng do Eureka điều hành).
+- Với KH có nhu cầu giữ nguyên **vỏ hộp bán lẻ (`retail box`/`gift box`)** hoặc hàng thuộc **Danh mục rủi ro cao** (Điều 4.3 HĐUT): yêu cầu KH thông báo bằng văn bản từ đầu và tự chi trả phí gia cố pallet, chèn lót chống sốc chuẩn quốc tế hoặc mua bảo hiểm hàng hóa riêng.
 
 ### 1.3 KPI 2026
 

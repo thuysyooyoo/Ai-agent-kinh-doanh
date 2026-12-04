@@ -56,20 +56,24 @@ Kho lưu trữ dự án được cấu trúc theo nguyên lý mô-đun hóa khoa
 
 ```
 D:\AI AGENT THUY\AI agent Kinh doanh\
-├── agents/                       # Prompt cấu hình của 4 Agent hỗ trợ Sales
+├── agents/                       # Prompt cấu hình của 6 Agent hỗ trợ Sales
 │   ├── 01_quotation_assistant.md # Agent 1: Trợ lý báo giá siêu tốc (Lập cước & Phân bổ Excel)
 │   ├── 02_customs_consultant.md  # Agent 2: Chuyên viên Hải quan (HS Code & Đa phương thức)
 │   ├── 03_communication_expert.md# Agent 3: Chuyên gia giao tiếp & CRM (Xử lý từ chối)
-│   └── 04_contract_finance.md    # Agent 4: Trợ lý hợp đồng & tài chính (Soạn thảo Word & Công nợ)
+│   ├── 04_contract_finance.md    # Agent 4: Trợ lý hợp đồng & tài chính (Soạn thảo Word & Công nợ)
+│   ├── 05_conformity_assessor.md # Agent 5: Chuyên viên Hợp quy & Tự công bố (Thông tư 14/2026/TT-BKHCN)
+│   └── 06_epr_consultant.md      # Agent 6: Chuyên viên Kiểm soát & Tư vấn EPR (NĐ 110/2026/NĐ-CP)
 ├── knowledge/                    # Cơ sở tri thức nghiệp vụ cho Sales
 │   ├── pricing_tariffs/          # Chính sách giá, biểu cước VIP/Linh hoạt
-│   ├── customs_rules/            # Luật ghi nhãn NĐ 37, mã HS, hàng cấm/rủi ro
+│   ├── customs_rules/            # Luật ghi nhãn NĐ 37, mã HS, quy chuẩn QCVN, cẩm nang EPR & Phí Fs
 │   └── competitor_intel/         # Cẩm nang bán hàng Sales Playbook 2025
-├── scripts/                      # Các script Python xử lý cước phí và điền hợp đồng
+├── scripts/                      # Các script Python xử lý cước phí, kiểm tra EPR và điền hợp đồng
 │   ├── calc_quotation.py         # Lõi tính cước tự động
 │   ├── verify_quotation.py       # Tập lệnh kiểm tra & kiểm thử lõi cước
 │   ├── search_hs.py              # Script tra cứu mã HS động từ Biểu thuế 2026
 │   ├── search_china.py           # Script tra cứu hàng lưỡng dụng & Hoàn thuế TQ
+│   ├── check_epr.py              # Script tra cứu EPR, tính phí Fs và quét file Excel Packing List
+│   ├── verify_epr.py             # Bộ kiểm thử TDD tự động xác thực lõi EPR 46 phân loại
 │   ├── fill_contracts_final.py   # Lõi điền thông tin hợp đồng tự động
 │   └── export_contracts_word.py  # Script kết xuất hợp đồng ra file Word (.docx)
 ├── templates/                    # Biểu mẫu báo giá (.md) và hợp đồng (.docx) nháp
@@ -79,7 +83,7 @@ D:\AI AGENT THUY\AI agent Kinh doanh\
 
 ---
 
-## 📈 Lộ trình Triển khai 4 Giai đoạn (4-Phase Roadmap)
+## 📈 Lộ trình Triển khai 6 Giai đoạn (6-Phase Roadmap)
 
 ### Giai đoạn 1: Lõi cước & Trợ lý Báo giá Siêu tốc (Agent 1) - [HOÀN THÀNH 100%]
 - **Mục tiêu**: Xây dựng Engine tính giá cước vận chuyển thông minh và Agent 1 báo giá tự động LCL/FCL, kết xuất bảng tính Excel.
@@ -96,6 +100,14 @@ D:\AI AGENT THUY\AI agent Kinh doanh\
 ### Giai đoạn 4: Hợp đồng & Kiểm soát Tài chính (Agent 4) - [HOÀN THÀNH 100%]
 - **Mục tiêu**: Tự động soạn Hợp đồng 2 lớp (Hợp đồng Ủy thác + Hợp đồng Mua bán quốc tế) xuất ra Word, chấm điểm Credit Score định lượng (A, B, C, D, E), xác định hạn mức nợ thực tế (ACTUAL Limit) và kích hoạt 6 Lớp bảo vệ nợ xấu.
 - **Tài nguyên**: `agents/04_contract_finance.md`, `scripts/fill_contracts_final.py`, `scripts/export_contracts_word.py`.
+
+### Giai đoạn 5: Hợp quy & Tự công bố (Agent 5) - [HOÀN THÀNH 100%]
+- **Mục tiêu**: Lập hồ sơ đăng ký công bố hợp quy (Phụ lục IV) và Báo cáo tự đánh giá (Phụ lục V) theo Thông tư 14/2026/TT-BKHCN, phân loại rủi ro trung bình/cao của 8 Bộ chuyên ngành.
+- **Tài nguyên**: `agents/05_conformity_assessor.md`, `scripts/export_conformity_qcvn.py`.
+
+### Giai đoạn 6: Kiểm soát & Tư vấn EPR Hàng Nhập Khẩu (Agent 6) - [HOÀN THÀNH 100%]
+- **Mục tiêu**: Kiểm tra chính xác hàng hóa thuộc Phụ lục I (Tái chế) hay Phụ lục II (Xử lý chất thải), áp dụng mức phí quy chuẩn $Fs$ và tỷ lệ $R$ theo Nghị định 110/2026/NĐ-CP và Thông tư 24/2026/TT-BNNMT, tự động tính tổng tiền đóng góp tài chính $F$, quét file Excel Packing List và tư vấn phân định trách nhiệm trong Hợp đồng ủy thác.
+- **Tài nguyên**: `agents/06_epr_consultant.md`, `.agents/skills/epr-advisory/SKILL.md`, `scripts/check_epr.py`, `scripts/verify_epr.py`.
 
 ---
 
@@ -130,17 +142,42 @@ python scripts/search_china.py -q "[Mã HS hoặc từ khóa]"
 python scripts/fill_contracts_final.py
 ```
 
+### 5. Kiểm tra phân loại & Tính phí EPR Hàng Nhập Khẩu (Phase 6)
+```bash
+# Tra cứu theo tên sản phẩm/bao bì và tính phí theo khối lượng (kg)
+python scripts/check_epr.py -q "[Tên hàng hóa/bao bì, ví dụ: 'tủ lạnh']" -v [Khối lượng kg]
+
+# Tra cứu theo mã số HS
+python scripts/check_epr.py --hs [Mã HS 4 - 8 số, ví dụ: '850760'] -v [Khối lượng kg]
+
+# Tra cứu mặt hàng tính theo % doanh thu (Pin 1 lần, Bỉm tã, Kẹo cao su)
+python scripts/check_epr.py -q "[Tên hàng]" --rev [Doanh thu thuần VNĐ]
+
+# Quét và đánh dấu tự động file Excel Packing List / Tờ khai
+python scripts/check_epr.py --file "[Đường dẫn file Excel]"
+
+# Liệt kê toàn bộ 46 danh mục kiểm soát EPR
+python scripts/check_epr.py --list
+
+# Chạy bộ test suite xác thực lõi EPR
+python scripts/verify_epr.py
+```
+
 ---
 
 ## 🤖 Hướng dẫn Tác hợp Đa Tác tử (Multi-Agent Cooperation)
 
-Khi nhận được yêu cầu toàn diện của khách hàng, các tác tử hoạt động theo mô hình **Pipeline phối hợp liên mạch** dưới đây nhằm tối ưu hóa thời gian xử lý cước, thủ tục hải quan và công nợ:
+Khi nhận được yêu cầu toàn diện của khách hàng, các tác tử hoạt động theo mô hình **Pipeline phối hợp liên mạch** dưới đây:
 
 ```mermaid
 graph TD
     A[Yêu cầu Khách hàng] -->|Tiếp nhận| B(Agent 1: Lập báo giá & cước LCL/FCL)
     B -->|Check hàng mới/chưa có mã HS| C(Agent 2: Xác định HS Code, Tem nhãn & Rủi ro hải quan)
     C -->|Báo lại kết quả thủ tục & chính sách| B
+    B -->|Kiểm tra quy chuẩn chất lượng| G(Agent 5: Lập hồ sơ tự công bố Hợp quy QCVN)
+    G -->|Trả kết quả hồ sơ Hợp quy| B
+    B -->|Kiểm tra trách nhiệm môi trường| H(Agent 6: Kiểm soát Phụ lục EPR 1/2 & Tính phí Fs)
+    H -->|Trả bảng dự toán phí đóng góp EPR| B
     B -->|Chuyển thông tin đối tác & tài chính| D(Agent 4: Soạn thảo HĐ 2 lớp & Kiểm tra hạn mức nợ)
     D -->|Phê duyệt công nợ & Trả kết quả Hợp đồng Word| B
     B -->|Tổng hợp Báo giá + Hợp đồng nháp| E(Agent 3: Soạn kịch bản chốt Sales & Xử lý từ chối)

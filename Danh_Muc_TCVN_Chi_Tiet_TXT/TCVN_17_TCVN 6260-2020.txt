@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 17
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 6260:2020
+TÊN TIÊU CHUẨN: Xi măng poóc lăng hỗn hợp - Yêu cầu kỹ thuật
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng cho xi măng poóc lăng hỗn hợp (PCB30, PCB40, PCB50) có pha thêm phụ gia khoáng (tro bay, xỉ lò...).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Xi măng poóc lăng thông thường (PC).
+• Xi măng alumin, xi măng poóc lăng bền sun phát.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Yêu cầu cường độ nén sau 28 ngày: PCB30 ≥ 30 MPa, PCB40 ≥ 40 MPa, PCB50 ≥ 50 MPa.
+• Thời gian đông kết bắt đầu ≥ 45 phút, kết thúc ≤ 420 phút.
+• Hàm lượng SO3 ≤ 3.5%, lượng mất khi nung (LOI) ≤ 7.0%.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: QCVN 16:2023/BXD
+
+====================================================================================================

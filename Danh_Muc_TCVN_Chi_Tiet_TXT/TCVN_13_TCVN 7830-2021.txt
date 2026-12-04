@@ -1,0 +1,22 @@
+====================================================================================================
+STT SHEET 2: 13
+TIÊU CHUẨN QUỐC GIA VIỆT NAM: TCVN 7830:2021
+TÊN TIÊU CHUẨN: Máy điều hòa không khí không ống gió - Hiệu suất năng lượng
+====================================================================================================
+
+1. PHẠM VI ÁP DỤNG CHI TIẾT:
+Áp dụng kiểm tra an toàn kỹ thuật đối với dây đai an toàn chống rơi ngã cá nhân đeo toàn thân (Full body harness) dùng cho công nhân làm việc trên cao (xây dựng, ngầm, cột điện, giàn giáo).
+
+2. TRƯỜNG HỢP VÀ ĐỐI TƯỢNG LOẠI TRỪ:
+• Dây đai an toàn dùng trong môn thể thao leo núi mạo hiểm.
+• Dây đai thắt lưng an toàn ngồi đơn thuần không có bộ phận ôm vai/đùi.
+
+3. YÊU CẦU KỸ THUẬT & ĐỊNH MỨC AN TOÀN BẮT BUỘC:
+• Tải trọng kéo đứt tĩnh cực đại: Dây đai dệt và các móc khóa kim loại chịu lực kéo đứt tĩnh tối thiểu ≥ 15.0 kN (1.500 kg) trong 3 phút không đứt hay biến dạng chốt.
+• Thử rơi tự do động: Hình nộm 100 kg rơi tự do từ độ cao 2.0 m dây không bị đứt và hình nộm không bị văng ra ngoài.
+• Chịu ăn mòn kim loại: Vòng D-ring kim loại chịu thử nghiệm sương muối 24 giờ không bị gỉ sét.
+
+4. VIỆN DẪN QUY CHUẨN QCVN:
+Quy chuẩn dẫn chiếu: Nghị định 37/2026/NĐ-CP
+
+====================================================================================================
