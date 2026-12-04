@@ -7,3 +7,11 @@ transcript.jsonl
 *.bak
 .DS_Store
 Thumbs.db
+
+# Python cache & CMS session secrets
+__pycache__/
+*.pyc
+*.pyo
+session.json
+erk_cms_session.json
+*cms_session*.json
