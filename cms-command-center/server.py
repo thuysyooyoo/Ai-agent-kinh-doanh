@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import os
+import secrets
 import sys
 import threading
 from datetime import datetime, timedelta, timezone
@@ -13,6 +15,9 @@ from typing import Any, Dict, List
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from starlette.routing import Mount, Route
@@ -31,6 +36,73 @@ STATIC_DIR = BASE_DIR / "static"
 DOWNLOADS_DIR = Path.home() / "Downloads"
 ALLOWED_DOWNLOAD_EXTS = {".csv", ".xlsx", ".xls", ".md", ".txt", ".json"}
 SIDECAR_DIR = Path(r"C:\Users\thuyn\.gemini\config\sidecars")
+BRIDGE_TOKEN_FILE = BASE_DIR / "data" / "bridge_token.json"
+LOCAL_ORIGINS = {"http://127.0.0.1:8787", "http://localhost:8787"}
+
+
+def _ensure_bridge_token() -> str:
+    BRIDGE_TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if BRIDGE_TOKEN_FILE.exists():
+        try:
+            d = json.loads(BRIDGE_TOKEN_FILE.read_text(encoding="utf-8"))
+            tok = str(d.get("token") or "").strip()
+            if len(tok) >= 24:
+                return tok
+        except Exception:
+            pass
+    tok = secrets.token_urlsafe(32)
+    BRIDGE_TOKEN_FILE.write_text(
+        json.dumps({"token": tok, "created_at": datetime.now(VN_TZ).isoformat()}, indent=2),
+        encoding="utf-8",
+    )
+    return tok
+
+
+BRIDGE_TOKEN = _ensure_bridge_token()
+
+
+def _is_direct_local_request(request: Request) -> bool:
+    """True only when accessed directly on localhost without Cloudflare/proxy headers or external Origin."""
+    client_host = (request.client.host if request.client else "") or ""
+    if client_host not in ("127.0.0.1", "::1"):
+        return False
+    hdrs = request.headers
+    if hdrs.get("cf-connecting-ip") or hdrs.get("cf-ray") or hdrs.get("x-forwarded-for"):
+        return False
+    origin = (hdrs.get("origin") or "").strip().rstrip("/")
+    if origin and origin not in LOCAL_ORIGINS:
+        return False
+    return True
+
+
+class BridgeAuthMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if request.method == "OPTIONS" or not path.startswith("/api/"):
+            return await call_next(request)
+
+        if _is_direct_local_request(request):
+            return await call_next(request)
+
+        # Remote / Tunnel / External-origin request MUST present a valid Bridge Token
+        hdr_tok = (request.headers.get("x-bridge-token") or "").strip()
+        auth_hdr = (request.headers.get("authorization") or "").strip()
+        if not hdr_tok and auth_hdr.lower().startswith("bearer "):
+            hdr_tok = auth_hdr[7:].strip()
+
+        q_tok = (request.query_params.get("token") or "").strip()
+        allow_query = (
+            path == "/api/events"
+            or path.startswith("/api/reports/file/")
+            or path == "/api/downloads/file"
+        )
+        candidate = hdr_tok or (q_tok if allow_query else "")
+        if not candidate or not hmac.compare_digest(candidate, BRIDGE_TOKEN):
+            return JSONResponse(
+                {"ok": False, "error": "Unauthorized: Thiếu hoặc sai Bridge Token."},
+                status_code=401,
+            )
+        return await call_next(request)
 
 
 async def _read_json(request: Request) -> Dict[str, Any]:
@@ -747,6 +819,11 @@ async def api_report_file_download(request: Request):
 
 
 async def api_report_file_open(request: Request):
+    if not _is_direct_local_request(request):
+        return JSONResponse(
+            {"ok": False, "error": "Không thể mở cửa sổ file từ xa qua Tunnel. Vui lòng dùng nút ⬇ Tải."},
+            status_code=403,
+        )
     fid = str(request.path_params.get("file_id") or "").strip()
     target = await asyncio.to_thread(agy_svc.resolve_report_file, fid)
     if not target:
@@ -756,6 +833,12 @@ async def api_report_file_open(request: Request):
         return JSONResponse({"ok": True, "opened": target.name})
     except Exception as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+
+
+async def api_bridge_info(request: Request):
+    if not _is_direct_local_request(request):
+        return JSONResponse({"ok": False, "error": "Chỉ xem được Bridge Token từ localhost trực tiếp."}, status_code=403)
+    return JSONResponse({"ok": True, "token": BRIDGE_TOKEN})
 
 
 async def api_events(request: Request):
@@ -847,6 +930,7 @@ async def api_send_telegram(request: Request):
 routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/bridge-info", api_bridge_info, methods=["GET"]),
     Route("/api/events", api_events, methods=["GET"]),
     Route("/api/cms/cookie", api_set_cookie, methods=["POST"]),
     Route("/api/actions/{action_id}", api_run_action, methods=["POST"]),
@@ -865,7 +949,18 @@ routes = [
     Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 
-app = Starlette(debug=False, routes=routes)
+middleware = [
+    Middleware(
+        CORSMiddleware,
+        allow_origins=["https://erkcheck.netlify.app", "http://127.0.0.1:8787", "http://localhost:8787"],
+        allow_origin_regex=r"^https://[a-z0-9-]+\.netlify\.app$",
+        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_headers=["Content-Type", "X-Bridge-Token", "Authorization"],
+    ),
+    Middleware(BridgeAuthMiddleware),
+]
+
+app = Starlette(debug=False, routes=routes, middleware=middleware)
 
 
 if __name__ == "__main__":

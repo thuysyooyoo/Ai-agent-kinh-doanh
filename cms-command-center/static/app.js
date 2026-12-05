@@ -1,4 +1,47 @@
 const IS_LOCAL = ["127.0.0.1", "localhost", ""].includes(location.hostname);
+const BRIDGE_URL_KEY = "erk_bridge_url";
+const BRIDGE_TOKEN_KEY = "erk_bridge_token";
+
+function parseBridgeHash() {
+  const h = (location.hash || "").replace(/^#/, "");
+  if (!h || (!h.includes("bridge=") && !h.includes("token="))) return;
+  try {
+    const params = new URLSearchParams(h);
+    const bUrl = (params.get("bridge") || "").trim().replace(/\/+$/, "");
+    const bTok = (params.get("token") || "").trim();
+    if (bUrl && bTok) {
+      localStorage.setItem(BRIDGE_URL_KEY, bUrl);
+      localStorage.setItem(BRIDGE_TOKEN_KEY, bTok);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  } catch (_) {}
+}
+parseBridgeHash();
+
+function getBridgeUrl() {
+  if (IS_LOCAL) return "";
+  return (localStorage.getItem(BRIDGE_URL_KEY) || "").trim().replace(/\/+$/, "");
+}
+function getBridgeToken() {
+  if (IS_LOCAL) return "";
+  return (localStorage.getItem(BRIDGE_TOKEN_KEY) || "").trim();
+}
+function isBridgeConnected() {
+  return !IS_LOCAL && Boolean(getBridgeUrl() && getBridgeToken());
+}
+function isConnectedMode() {
+  return IS_LOCAL || isBridgeConnected();
+}
+function apiUrl(path) {
+  const base = getBridgeUrl();
+  return base ? `${base}${path}` : path;
+}
+function withTokenQuery(path) {
+  const tok = getBridgeToken();
+  if (!tok) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}token=${encodeURIComponent(tok)}`;
+}
 
 const state = {
   automations: { sidecars: [], windows_tasks: [] },
@@ -234,10 +277,13 @@ function renderMarkdown(md) {
   return `<div class="md-view">${out.join("")}</div>`;
 }
 
-async function apiFetch(url, opts = {}) {
-  const resp = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
+async function apiFetch(path, opts = {}) {
+  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const tok = getBridgeToken();
+  if (tok) headers["X-Bridge-Token"] = tok;
+  const resp = await fetch(apiUrl(path), {
     ...opts,
+    headers,
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
@@ -263,7 +309,7 @@ function setPill(id, stateType, html, pulse = false) {
 }
 
 async function loadHealth() {
-  if (!IS_LOCAL && state.previewData) {
+  if (!isConnectedMode() && state.previewData) {
     const data = state.previewData.health;
     setPill("pill-kho", "ok", `Kho CMS: <strong>Preview Mẫu</strong>`);
     setPill("pill-read", "ok", `Đọc/Xuất CMS: <strong>Preview Mẫu</strong>`);
@@ -295,16 +341,20 @@ async function loadHealth() {
     else lockEl.classList.add("hidden");
   } catch (err) {
     toast("Không tải được trạng thái hệ thống: " + err.message, "err");
+    if (isBridgeConnected()) {
+      setPill("pill-sse", "err", `Bridge: <strong>Mất kết nối Tunnel</strong>`);
+    }
   }
 }
 
 function connectRealtimeSSE() {
+  if (!isConnectedMode()) return;
   if (state.eventSource) {
     try {
       state.eventSource.close();
     } catch (_) {}
   }
-  const es = new EventSource("/api/events");
+  const es = new EventSource(apiUrl(withTokenQuery("/api/events")));
   state.eventSource = es;
 
   es.addEventListener("connected", (ev) => {
@@ -381,7 +431,7 @@ function showResultPanel(title, subtitle, bodyHtml, { summaryText = "", csvFile 
   if (summaryText) btnTg.classList.remove("hidden");
   else btnTg.classList.add("hidden");
   if (csvFile) {
-    btnCsv.href = `/api/downloads/file?name=${encodeURIComponent(csvFile)}`;
+    btnCsv.href = apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(csvFile)}`));
     btnCsv.classList.remove("hidden");
   } else {
     btnCsv.classList.add("hidden");
@@ -487,13 +537,13 @@ function updateC360ChartMetric(metric) {
 }
 
 async function runReadAction(actionId) {
-  if (!IS_LOCAL) {
+  if (!isConnectedMode()) {
     if (actionId === "customer-360" && state.previewData?.demo_customer_360) {
       const demo = state.previewData.demo_customer_360;
       renderDirectActionResult("customer-360", demo, { title: "Tra cứu 360° KH (Bản mẫu Netlify Preview)", summary: demo.pause_warning.message });
       return;
     }
-    toast("Chế độ Web Preview trên Netlify không kết nối trực tiếp Antigravity/CMS. Hãy dùng bản Local (127.0.0.1:8787) để chạy thật.", "err");
+    toast("Đang ở chế độ Preview tĩnh. Bấm '🔗 Cấu hình Bridge' để nối về máy tính chạy CMS & Antigravity thật.", "err");
     return;
   }
 
@@ -794,7 +844,7 @@ document.getElementById("btn-confirm-execute").addEventListener("click", async (
 
 /* ---------------- AUTOMATION CONTROL TOWER ---------------- */
 async function loadAutomations() {
-  if (!IS_LOCAL && state.previewData) {
+  if (!isConnectedMode() && state.previewData) {
     state.automations = state.previewData.automations;
     const scs = state.automations.sidecars || [];
     document.getElementById("cnt-all").textContent = scs.length;
@@ -944,7 +994,7 @@ function renderReportModalBody() {
 
 async function viewConversation(cid, silentRefresh = false) {
   if (!cid) return;
-  if (!IS_LOCAL && state.previewData) {
+  if (!isConnectedMode() && state.previewData) {
     const demo = state.previewData.demo_conversations?.[cid] || state.previewData.demo_conversations?.["demo-w49"];
     if (!demo) return toast("Bản Netlify Preview chỉ có dữ liệu mẫu cho W49.", "err");
     state.reportModalData = demo;
@@ -985,8 +1035,8 @@ async function viewConversation(cid, silentRefresh = false) {
           (f) => `
           <span class="file-chip" title="${esc(f.full_path)}">
             📄 ${esc(f.name)}
-            <button onclick="openReportFile('${esc(f.file_id)}')" title="Mở trên máy">Mở</button>
-            <a href="/api/reports/file/${esc(f.file_id)}" target="_blank" title="Tải về">Tải</a>
+            ${IS_LOCAL ? `<button onclick="openReportFile('${esc(f.file_id)}')" title="Mở trên máy">Mở</button>` : ""}
+            <a href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">Tải</a>
           </span>`
         )
         .join("");
@@ -1040,7 +1090,7 @@ async function loadJobs() {
           : "";
         const fileBtn =
           j.files && j.files[0]
-            ? `<a class="btn btn-ghost btn-sm" href="/api/downloads/file?name=${encodeURIComponent(j.files[0])}" target="_blank">CSV</a>`
+            ? `<a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(j.files[0])}`))}" target="_blank">CSV</a>`
             : "";
         return `
         <tr>
@@ -1067,7 +1117,7 @@ function debounceLoadReports() {
 async function loadReports() {
   const cat = document.getElementById("reports-cat")?.value || "all";
   const q = document.getElementById("reports-search")?.value?.trim() || "";
-  if (!IS_LOCAL && state.previewData) {
+  if (!isConnectedMode() && state.previewData) {
     let files = state.previewData.reports || [];
     if (cat !== "all") files = files.filter((x) => x.category === cat);
     if (q) files = files.filter((x) => x.name.toLowerCase().includes(q.toLowerCase()) || x.source_label.toLowerCase().includes(q.toLowerCase()));
@@ -1089,6 +1139,9 @@ async function loadReports() {
             : f.category === "ops_reminders"
             ? `<span class="badge badge-dry">${esc(f.source_label)}</span>`
             : `<span class="badge badge-running">${esc(f.source_label)}</span>`;
+        const openBtn = IS_LOCAL
+          ? `<button class="btn btn-ghost btn-sm" onclick="openReportFile('${esc(f.file_id)}')" title="Mở trực tiếp trên máy">📂 Mở</button>`
+          : "";
         return `
         <tr>
           <td>
@@ -1099,8 +1152,8 @@ async function loadReports() {
           <td>${esc(f.modified_vn)}</td>
           <td>
             <div class="row-gap">
-              <button class="btn btn-ghost btn-sm" onclick="openReportFile('${esc(f.file_id)}')" title="Mở trực tiếp trên máy">📂 Mở</button>
-              <a class="btn btn-ghost btn-sm" href="/api/reports/file/${esc(f.file_id)}" target="_blank" title="Tải về">⬇ Tải</a>
+              ${openBtn}
+              <a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">⬇ Tải</a>
             </div>
           </td>
         </tr>`;
@@ -1139,10 +1192,65 @@ async function loadDownloads() {
   }
 }
 
-/* ---------------- INIT ---------------- */
+/* ---------------- BRIDGE MODAL & INIT ---------------- */
+function openBridgeModal() {
+  document.getElementById("bridge-url-input").value = getBridgeUrl();
+  document.getElementById("bridge-token-input").value = getBridgeToken();
+  document.getElementById("bridge-status-msg").innerHTML = isBridgeConnected()
+    ? `<span class="green-text">Đang kết nối tới <code>${esc(getBridgeUrl())}</code></span>`
+    : `<span class="muted">Chưa cấu hình Bridge (đang ở chế độ Preview tĩnh).</span>`;
+  openModal("modal-bridge");
+}
+
+async function saveAndConnectBridge() {
+  const bUrl = document.getElementById("bridge-url-input").value.trim().replace(/\/+$/, "");
+  const bTok = document.getElementById("bridge-token-input").value.trim();
+  const msgEl = document.getElementById("bridge-status-msg");
+  if (!bUrl || !bTok) {
+    msgEl.innerHTML = `<span class="red-text">Vui lòng nhập đầy đủ Tunnel URL và Bridge Token.</span>`;
+    return;
+  }
+  msgEl.innerHTML = "Đang kiểm tra kết nối qua Tunnel...";
+  try {
+    const resp = await fetch(`${bUrl}/api/health`, {
+      headers: { "Content-Type": "application/json", "X-Bridge-Token": bTok },
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (!resp.ok || !d.ok) {
+      throw new Error(d.error || `HTTP ${resp.status}`);
+    }
+    localStorage.setItem(BRIDGE_URL_KEY, bUrl);
+    localStorage.setItem(BRIDGE_TOKEN_KEY, bTok);
+    closeModal("modal-bridge");
+    toast("Đã kết nối Bridge về máy công ty thành công!", "ok");
+    await refreshAll();
+    connectRealtimeSSE();
+  } catch (err) {
+    msgEl.innerHTML = `<span class="red-text">Kết nối thất bại: ${esc(err.message)}</span>`;
+  }
+}
+
+async function disconnectBridge() {
+  localStorage.removeItem(BRIDGE_URL_KEY);
+  localStorage.removeItem(BRIDGE_TOKEN_KEY);
+  if (state.eventSource) {
+    try {
+      state.eventSource.close();
+    } catch (_) {}
+    state.eventSource = null;
+  }
+  closeModal("modal-bridge");
+  toast("Đã ngắt kết nối Bridge — chuyển về chế độ Preview.");
+  await refreshAll();
+}
+
 async function refreshAll() {
-  if (!IS_LOCAL) {
-    document.getElementById("preview-banner")?.classList.remove("hidden");
+  const bridgeBtn = document.getElementById("btn-open-bridge");
+  const banner = document.getElementById("preview-banner");
+  if (!IS_LOCAL && bridgeBtn) bridgeBtn.classList.remove("hidden");
+
+  if (!isConnectedMode()) {
+    banner?.classList.remove("hidden");
     try {
       const resp = await fetch("/static/preview_snapshot.json");
       state.previewData = await resp.json();
@@ -1152,6 +1260,8 @@ async function refreshAll() {
       "<tr><td colspan='5' class='muted'>Chế độ Netlify Preview không lưu lịch sử lệnh live.</td></tr>";
     return;
   }
+
+  banner?.classList.add("hidden");
   await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads()]);
 }
 
@@ -1161,6 +1271,6 @@ document.getElementById("btn-refresh-all").addEventListener("click", () => {
 });
 
 refreshAll();
-if (IS_LOCAL) {
+if (isConnectedMode()) {
   connectRealtimeSSE();
 }

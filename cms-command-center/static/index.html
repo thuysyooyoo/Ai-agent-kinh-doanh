@@ -37,6 +37,7 @@
       </div>
 
       <div class="topbar-actions">
+        <button class="btn btn-ghost hidden" id="btn-open-bridge" onclick="openBridgeModal()">🔗 Cấu hình Bridge</button>
         <button class="btn btn-amber" id="btn-open-cookie">🔐 Cập nhật Cookie CMS</button>
         <button class="btn btn-ghost" id="btn-refresh-all">↻ Làm mới</button>
       </div>
@@ -45,7 +46,8 @@
 
   <main class="container">
     <div id="preview-banner" class="preview-banner hidden">
-      🌐 <strong>Đang mở bản Web Preview trên Netlify</strong> (hiển thị giao diện &amp; dữ liệu mẫu an toàn). Để chạy ngầm Antigravity &amp; thao tác trực tiếp lên CMS, hãy mở bản Local tại <code>http://127.0.0.1:8787</code>.
+      <span id="preview-banner-text">🌐 <strong>Đang mở bản Web Preview trên Netlify</strong> (chỉ xem dữ liệu mẫu). Bấm <strong>🔗 Cấu hình Bridge</strong> hoặc mở Magic Link từ máy công ty để điều khiển CMS &amp; Antigravity thật.</span>
+      <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openBridgeModal()">🔗 Kết nối Bridge</button>
     </div>
 
     <!-- SECTION 1: QUICK ACTIONS -->
@@ -395,6 +397,29 @@
       <div class="modal-foot">
         <button class="btn btn-ghost" onclick="closeModal('modal-confirm-write')">Hủy bỏ</button>
         <button class="btn btn-danger" id="btn-confirm-execute">⚡ Xác nhận GHI THẬT qua Antigravity</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BRIDGE CONFIG -->
+  <div class="modal-backdrop hidden" id="modal-bridge">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>🔗 Kết nối Cloudflare Tunnel về Máy Local</h3>
+        <button class="btn-icon" onclick="closeModal('modal-bridge')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Dán URL Tunnel (<code>https://...trycloudflare.com</code>) và Bridge Token từ file <code>start_command_center_tunnel.bat</code> trên máy tính để điều khiển thật CMS &amp; Antigravity ngay trên <strong>erkcheck.netlify.app</strong>.</p>
+        <div class="card-inputs" style="margin-top:10px">
+          <label>Tunnel URL <input type="text" id="bridge-url-input" placeholder="https://xxxx.trycloudflare.com" /></label>
+          <label>Bridge Token <input type="password" id="bridge-token-input" placeholder="Dán Bridge Token..." /></label>
+        </div>
+        <div id="bridge-status-msg" class="mt-2"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="disconnectBridge()">Ngắt kết nối (Preview)</button>
+        <button class="btn btn-ghost" onclick="closeModal('modal-bridge')">Đóng</button>
+        <button class="btn btn-primary" onclick="saveAndConnectBridge()">Lưu &amp; Kết nối ngay</button>
       </div>
     </div>
   </div>

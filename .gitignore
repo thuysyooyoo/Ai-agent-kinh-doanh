@@ -31,4 +31,5 @@ session.json
 erk_cms_session.json
 *cms_session*.json
 cms-command-center/data/jobs_log.json
+cms-command-center/data/bridge_token.json
 cms-command-center/data/*.tmp
