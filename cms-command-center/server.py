@@ -1,0 +1,874 @@
+"""Eureka Command Center — Local ASGI Server (Starlette + Uvicorn on 127.0.0.1:8787)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sys
+import threading
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+BASE_DIR = Path(__file__).resolve().parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from services import antigravity_service as agy_svc
+from services import cms_service as cms_svc
+from services import job_store
+
+VN_TZ = timezone(timedelta(hours=7))
+STATIC_DIR = BASE_DIR / "static"
+DOWNLOADS_DIR = Path.home() / "Downloads"
+ALLOWED_DOWNLOAD_EXTS = {".csv", ".xlsx", ".xls", ".md", ".txt", ".json"}
+SIDECAR_DIR = Path(r"C:\Users\thuyn\.gemini\config\sidecars")
+
+
+async def _read_json(request: Request) -> Dict[str, Any]:
+    try:
+        body = await request.json()
+        return body if isinstance(body, dict) else {}
+    except Exception:
+        return {}
+
+
+async def index_page(request: Request):
+    index_file = STATIC_DIR / "index.html"
+    if not index_file.exists():
+        return HTMLResponse("<h1>Eureka Command Center UI missing</h1>", status_code=500)
+    return FileResponse(str(index_file), media_type="text/html; charset=utf-8")
+
+
+async def api_health(request: Request):
+    def _gather():
+        sess_info = cms_svc.check_all_sessions()
+        sidecars = agy_svc.list_sidecar_automations()
+        win_tasks = agy_svc.list_windows_tasks()
+        jobs = job_store.list_jobs(limit=50)
+        agy_svc.sync_running_agentapi_jobs(jobs, job_store.update_job)
+        jobs = job_store.list_jobs(limit=50)
+
+        running_count = sum(1 for s in sidecars if s["ui_state"] == "running") + sum(
+            1 for j in jobs if j.get("status") == "RUNNING"
+        )
+        error_count = sum(1 for s in sidecars if s["ui_state"] in ("warning", "error")) + sum(
+            1 for w in win_tasks if w.get("ui_state") == "error"
+        )
+        return {
+            "ok": True,
+            "server_time_vn": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+            "agentapi_available": agy_svc.AGENTAPI_BAT.exists(),
+            "cms_sessions": sess_info,
+            "active_write_job": job_store.get_active_write_job(),
+            "stats": {
+                "sidecars_total": len(sidecars),
+                "windows_tasks_total": len(win_tasks),
+                "running_jobs": running_count,
+                "alerts_count": error_count,
+            },
+        }
+
+    data = await asyncio.to_thread(_gather)
+    return JSONResponse(data)
+
+
+async def api_set_cookie(request: Request):
+    body = await _read_json(request)
+    cookie = str(body.get("cookie") or "").strip()
+    if not cookie:
+        return JSONResponse({"ok": False, "error": "Vui lòng dán chuỗi Cookie CMS."}, status_code=400)
+    res = await asyncio.to_thread(cms_svc.sync_session_cookie, cookie)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+def _launch_agentapi_job(
+    action_id: str,
+    title: str,
+    mode: str,
+    params: Dict[str, Any],
+    prompt: str,
+    model: str = "flash",
+    hold_write_lock: bool = False,
+) -> Dict[str, Any]:
+    job = job_store.create_job(
+        action_id=action_id,
+        title=title,
+        mode=mode,
+        engine="agentapi",
+        params=params,
+    )
+    if hold_write_lock and not job_store.acquire_cms_write_lock(job["job_id"]):
+        job_store.update_job(
+            job["job_id"],
+            status="ERROR",
+            error="Đang có một lệnh GHI CMS khác đang chạy. Vui lòng đợi hoàn tất rồi thử lại.",
+        )
+        return job_store.get_job(job["job_id"]) or job
+
+    tagged_title = f"[CMD {job['job_id']}] {title}"
+
+    def _on_done(info: Dict[str, Any]):
+        if hold_write_lock:
+            job_store.release_cms_write_lock(job["job_id"])
+        cid = info.get("conversation_id") or ""
+        rc = info.get("returncode", 0)
+        if rc != 0 and not cid:
+            job_store.update_job(
+                job["job_id"],
+                status="ERROR",
+                error=info.get("stderr") or info.get("stdout") or f"agentapi exited with {rc}",
+            )
+        else:
+            # Keep RUNNING until conversation_summaries.db shows IDLE, or mark DONE if already IDLE
+            job_store.update_job(
+                job["job_id"],
+                conversation_id=cid,
+                summary=f"Đã khởi chạy phiên Antigravity ({cid or tagged_title}).",
+            )
+            agy_svc.sync_running_agentapi_jobs([job_store.get_job(job["job_id"]) or job], job_store.update_job)
+
+    agy_svc.spawn_agentapi_conversation(
+        title=tagged_title,
+        prompt=prompt,
+        model=model,
+        on_complete=_on_done,
+    )
+    return job
+
+
+async def api_run_action(request: Request):
+    action_id = request.path_params.get("action_id", "")
+    body = await _read_json(request)
+
+    # --- 1. READ: Shop phát hàng > N tháng có Debit ---
+    if action_id == "shop-shipped-overdue":
+        months = int(body.get("months") or 2)
+        job = job_store.create_job(
+            action_id=action_id,
+            title=f"Quét Shop phát hàng > {months} tháng có Debit",
+            mode="READ",
+            engine="direct",
+            params={"months": months},
+        )
+        try:
+            res = await asyncio.to_thread(cms_svc.scan_shop_shipped_overdue, months)
+            files = [res["csv_file"]] if res.get("csv_file") else []
+            summary = (
+                f"Tổng trạng thái 7: {res['total_status7']} đơn | "
+                f"Quá {months} tháng: {res['overdue_count']} đơn | "
+                f"Có Debit > 0: {res['has_debit_count']} đơn (Còn nợ: {res['unpaid_count']} đơn, "
+                f"dư nợ {res['sum_remain']:,.0f} đ)."
+            )
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res, files=files)
+            return JSONResponse({"ok": True, "job": updated, "result": res})
+        except Exception as exc:
+            updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+            return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+    # --- 2. READ: Customer Awards 2026 (4 hạng mục via Antigravity) ---
+    if action_id == "customer-awards":
+        aw_mode = str(body.get("mode") or "ranking").strip()
+        model = str(body.get("model") or "flash").strip()
+        today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+
+        if aw_mode == "top_week":
+            from_d = str(body.get("from_date") or "").strip()
+            to_d = str(body.get("to_date") or today_str).strip()
+            if not from_d:
+                return JSONResponse({"ok": False, "error": "Vui lòng nhập Từ ngày (dd/MM/yyyy) cho Top Tuần."}, status_code=400)
+            title = f"Customer Awards — Top Tuần ({from_d} → {to_d})"
+            prompt = (
+                f"Đọc skill tại C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Kết nối MCP mcp-cms-erk để tra cứu và tổng hợp TOP TUẦN: tìm các khách hàng có ĐƠN HOÀN THÀNH "
+                f"trong tuần từ {from_d} đến {to_d} có tổng Phí Dịch Vụ (VIP) cao nhất (loại trừ các đơn ngoại lệ trong skill "
+                f"và che tên > 50%). Xuất bảng xếp hạng Top Tuần và nêu rõ mã đơn hoàn thành của Top 1–3."
+            )
+            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d}
+        elif aw_mode == "milestone":
+            from_d = str(body.get("from_date") or "").strip()
+            to_d = str(body.get("to_date") or today_str).strip()
+            min_ord = max(1, int(body.get("min_orders") or 2))
+            note = str(body.get("milestone_note") or "").strip()
+            if not from_d:
+                return JSONResponse({"ok": False, "error": "Vui lòng nhập Từ ngày cho Nhiệm vụ Chặng."}, status_code=400)
+            title = f"Customer Awards — Nhiệm vụ Chặng >= {min_ord} đơn ({from_d} → {to_d})"
+            prompt = (
+                f"Đọc kỹ Mục 2.2 và Mục 4 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Kết nối MCP mcp-cms-erk để lọc danh sách khách hàng hoàn thành nhiệm vụ chặng ({note or f'đạt từ {min_ord} đơn đặt hàng xong'}) "
+                f"có Ngày đặt hàng xong từ {from_d} đến {to_d} (không phân biệt đã hoàn thành hay đang vận chuyển, loại trừ đơn ngoại lệ & che tên > 50%). "
+                f"Trình bày rõ 2 nhóm: Nhóm 1 đúng {min_ord} đơn và Nhóm 2 từ {min_ord} đơn trở lên, kèm danh sách mã từng đơn; xuất file CSV vào C:\\Users\\thuyn\\Downloads."
+            )
+            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d, "min_orders": min_ord, "milestone_note": note}
+        elif aw_mode == "month_completed":
+            month_check = str(body.get("month_check") or datetime.now(VN_TZ).strftime("%m/%Y")).strip()
+            title = f"Customer Awards — Đơn hoàn thành tháng {month_check} (đặt từ 01/10/2026)"
+            prompt = (
+                f"Đọc skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Kết nối MCP mcp-cms-erk để thống kê số đơn hàng hoàn thành trong tháng kiểm tra {month_check} "
+                f"thỏa mãn ĐỒNG THỜI: Ngày đặt hàng xong bắt đầu từ 01/10/2026 trở đi VÀ Ngày hoàn thành nằm trong tháng {month_check} "
+                f"(loại trừ các đơn ngoại lệ ở Mục 2.2 và che tên > 50%). Tổng hợp số đơn hoàn thành theo từng Khách hàng, tổng phí DV VIP, kg, m³ và xuất CSV."
+            )
+            params = {"mode": aw_mode, "month_check": month_check}
+        else:
+            complete_to = str(body.get("complete_to_date") or today_str).strip()
+            title = f"Customer Awards — Bảng Xếp Hạng tổng (đến {complete_to})"
+            prompt = (
+                f"Đọc skill tại C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Kết nối MCP mcp-cms-erk để xuất dữ liệu mới nhất và lập Bảng Xếp Hạng Customer Awards 2026 "
+                f"cho các đơn đặt hàng xong từ 01/10/2026 và hoàn thành đến hết ngày {complete_to}. "
+                f"Xuất duy nhất 1 file CSV chuẩn UTF-8 BOM vào C:\\Users\\thuyn\\Downloads và tóm tắt Top 3 + các giải kỷ lục."
+            )
+            params = {"mode": "ranking", "complete_to_date": complete_to}
+
+        job = _launch_agentapi_job(
+            action_id=action_id,
+            title=title,
+            mode="READ",
+            params=params,
+            prompt=prompt,
+            model=model,
+        )
+        return JSONResponse({"ok": True, "async": True, "job": job})
+
+    # --- 3. READ: Hàng nhập kho hôm nay ---
+    if action_id == "inbound-today":
+        date_str = str(body.get("date") or "").strip()
+        job = job_store.create_job(
+            action_id=action_id,
+            title=f"Hàng nhập kho ({date_str or 'Hôm nay'})",
+            mode="READ",
+            engine="direct",
+            params={"date": date_str},
+        )
+        try:
+            res = await asyncio.to_thread(cms_svc.get_inbound_today, date_str)
+            summary = (
+                f"Ngày {res['date']}: {res['total_record']} mã kiện / {res['total_package']} kiện | "
+                f"{res['total_weight_kg']:,.2f} kg | {res['total_volume_m3']:,.4f} m³."
+            )
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res)
+            return JSONResponse({"ok": True, "job": updated, "result": res})
+        except Exception as exc:
+            updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+            return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+    # --- 4. DAILY NOTE: Ghi nhật ký công việc / cuộc sống ---
+    if action_id == "daily-note":
+        title_note = str(body.get("title") or "").strip()
+        content = str(body.get("content") or "").strip()
+        lesson = str(body.get("lesson") or "").strip()
+        use_agy = bool(body.get("use_antigravity", True))
+        if not content:
+            return JSONResponse({"ok": False, "error": "Vui lòng nhập nội dung ghi chú trong ngày."}, status_code=400)
+
+        if not use_agy:
+            job = job_store.create_job(
+                action_id=action_id,
+                title=f"Lưu nhanh Daily Note: {title_note or 'Hôm nay'}",
+                mode="READ",
+                engine="direct",
+                params={"title": title_note},
+            )
+            try:
+                res = await asyncio.to_thread(cms_svc.save_daily_note_direct, title_note, content, lesson)
+                summary = f"Đã lưu trực tiếp vào {res['file_path']} dưới mục Ngày {res['date']}."
+                updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res)
+                return JSONResponse({"ok": True, "job": updated, "result": res})
+            except Exception as exc:
+                updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+                return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+        today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
+        prompt = (
+            f"Chị Thúy vừa gửi ghi chú Nhật ký ngày {today_str} từ Eureka Command Center.\n"
+            f"- Tiêu đề gợi ý: {title_note or '(Tự đặt tiêu đề ngắn gọn đúng ý)'}\n"
+            f"- Nội dung thô: {content}\n"
+            f"- Bài học / ghi chú thêm: {lesson or '(Tự đúc kết ngắn gọn góc nhìn quản trị Eureka nếu phù hợp, giữ nguyên sự thật không bịa)'}\n\n"
+            f"Hãy đọc cấu trúc hiện có của file D:\\AI AGENT THUY\\AI branding\\scratch\\daily_notes.md, "
+            f"biên tập gọn gàng tự nhiên và CHÈN thêm câu chuyện này vào đúng mục `## Ngày {today_str}` "
+            f"(tạo mục `## Ngày {today_str}` ngay dưới phần hướng dẫn đầu file nếu chưa có; TUYỆT ĐỐI không xóa dữ liệu các ngày trước). "
+            f"Trả về xác nhận đã lưu và tóm tắt nội dung vừa ghi."
+        )
+        job = _launch_agentapi_job(
+            action_id=action_id,
+            title=f"Lưu Daily Notes ({today_str}): {title_note or content[:36]}",
+            mode="READ",
+            params={"title": title_note, "date": today_str},
+            prompt=prompt,
+            model="flash",
+        )
+        return JSONResponse({"ok": True, "async": True, "job": job})
+
+    # --- 5. READ: Tra cứu 360° Mã KH (6 chỉ số trọng tâm) ---
+    if action_id == "customer-360":
+        code = str(body.get("customer_code") or "").strip().upper()
+        if not code:
+            return JSONResponse({"ok": False, "error": "Vui lòng nhập Mã khách hàng."}, status_code=400)
+        job = job_store.create_job(
+            action_id=action_id,
+            title=f"Tra cứu 360° KH {code}",
+            mode="READ",
+            engine="direct",
+            params={"customer_code": code},
+        )
+        try:
+            res = await asyncio.to_thread(cms_svc.get_customer_360, code)
+            vr = res.get("vip_revenue") or {}
+            pw = res.get("pause_warning") or {}
+            summary = (
+                f"KH {code} ({res.get('full_name') or '-'}) | VIP thực: {vr.get('vip_real', 'N/A')} | "
+                f"DT tính VIP: {vr.get('total_revenue_now', 0):,.0f} đ | "
+                f"Công nợ: {res.get('current_debt_vnd', 0):,.0f} đ ({res.get('overdue_debt_count', 0)} đơn quá hạn) | "
+                f"{pw.get('message', '')}"
+            )
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res)
+            return JSONResponse({"ok": True, "job": updated, "result": res})
+        except Exception as exc:
+            updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+            return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+    # --- 6. READ: Tổng hợp LN Debit & % Tỷ suất LN/DT (KHÔNG lấy Dashboard) ---
+    if action_id == "profit-vip-ytd":
+        now_vn = datetime.now(VN_TZ)
+        year = int(body.get("year") or now_vn.year)
+        to_month = int(body.get("to_month") or now_vn.month)
+        model = str(body.get("model") or "flash").strip()
+        prompt = (
+            f"Thực hiện tổng hợp Lợi nhuận CHUẨN DEBIT từ tháng 01/{year} đến hết tháng {to_month:02d}/{year} "
+            f"(TUYỆT ĐỐI KHÔNG lấy số liệu Dashboard /customer/ExportDbOrderProfit).\n"
+            f"Dùng Python gọi module CMSClient tại C:\\Users\\thuyn\\.gemini\\antigravity\\scratch\\mcp-cms-erk\\cms_client.py, "
+            f"chia block 10 ngày từ 01/01/{year} đến cuối tháng {to_month:02d}/{year}:\n"
+            f"1. Tải `/TrackRevenue/ExportOrderFinish` (tab=0) -> lấy Lợi nhuận chuẩn Debit theo từng Mã Đơn & Mã KH (khử trùng theo Mã Đơn).\n"
+            f"2. Tải `/report/ExportAnalysisReportCre` (cùng khoảng ngày) -> lấy Doanh thu theo từng Mã đơn (khử trùng theo Mã đơn) để tính tổng Doanh thu của từng Khách hàng.\n"
+            f"3. Xuất 1 file CSV UTF-8 BOM tại C:\\Users\\thuyn\\Downloads\\Tong_Hop_LN_Debit_Ty_Suat_{year}_M{to_month:02d}.csv gồm các cột: "
+            f"`Ma_KH`, `Sale_Bao_Gia`, `So_Don_Hoan_Thanh`, `Doanh_Thu_VND`, `Loi_Nhuan_Debit_VND`, `Ty_Suat_LN_Tren_DT_Pct` (= round(LN/DT*100, 2)).\n"
+            f"4. Báo cáo rõ: Tổng số KH, Tổng số đơn hoàn thành, Tổng Doanh thu (VNĐ), Tổng Lợi nhuận Debit (VNĐ), % Tỷ suất LN/DT toàn công ty và Top 10 KH."
+        )
+        job = _launch_agentapi_job(
+            action_id=action_id,
+            title=f"Tổng hợp LN Debit & % Tỷ suất LN/DT ({year} đến T{to_month:02d})",
+            mode="READ",
+            params={"year": year, "to_month": to_month, "model": model},
+            prompt=prompt,
+            model=model,
+        )
+        return JSONResponse({"ok": True, "async": True, "job": job})
+
+    # --- 7. WRITE (2-STEP): Đồng bộ ổ DONE OneDrive -> TT 16 & 10 ---
+    if action_id == "sync-onedrive-done":
+        mode = str(body.get("mode") or "dry_run").strip().lower()
+        lookback_months = int(body.get("lookback_months") or 2)
+        send_tg = bool(body.get("send_telegram", True))
+
+        if mode == "dry_run":
+            job = job_store.create_job(
+                action_id=action_id,
+                title=f"[Dry-Run] Đối chiếu DONE OneDrive ({lookback_months} tháng)",
+                mode="DRY_RUN",
+                engine="direct",
+                params={"lookback_months": lookback_months, "send_telegram": send_tg},
+            )
+            try:
+                res = await asyncio.to_thread(cms_svc.run_sync_onedrive_done, lookback_months, True, False)
+                if not res.get("ok"):
+                    err = res.get("message") or res.get("error") or "Dry-run thất bại"
+                    updated = job_store.update_job(job["job_id"], status="ERROR", error=err, result=res)
+                    return JSONResponse({"ok": False, "error": err, "job": updated, "result": res}, status_code=400)
+
+                s = res.get("summary") or {}
+                summary = (
+                    f"Quét {s.get('onedrive_total_orders', 0)} đơn DONE: "
+                    f"Sẽ chuyển Kho→16: {s.get('warehouse_moved_to_16', 0)} | "
+                    f"Chuyển ĐH→10: {s.get('order_moved_to_10', 0)} | "
+                    f"Loại xe nhiều TK: {s.get('excluded_multi_declaration', 0)} | "
+                    f"DEBIT=0đ: {s.get('zero_debit_warnings', 0)}."
+                )
+                token = job_store.issue_confirm_token(
+                    action_id,
+                    {"lookback_months": lookback_months, "send_telegram": send_tg},
+                    summary=summary,
+                )
+                updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res)
+                return JSONResponse({"ok": True, "mode": "dry_run", "confirm_token": token, "job": updated, "result": res})
+            except Exception as exc:
+                updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+                return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+        elif mode == "execute":
+            token = str(body.get("confirm_token") or "")
+            verified = job_store.consume_confirm_token(token, action_id)
+            if not verified:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": "Bắt buộc chạy Dry-Run (Xem trước) trước khi xác nhận Ghi lên CMS (confirm_token không hợp lệ hoặc đã hết hạn).",
+                    },
+                    status_code=400,
+                )
+            p = verified["params"]
+            tg_flag = "true" if p.get("send_telegram", True) else "false"
+            prompt = (
+                f"Đọc C:/Users/thuyn/.gemini/config/skills/eureka-cms-kho-tu-dong/SKILL.md và chạy ngầm "
+                f"MCP tool eureka-cms-warehouse/cms_sync_onedrive_done_to_status16("
+                f"lookback_months={p['lookback_months']}, staff_id=5274, dry_run=false, send_telegram={tg_flag}). "
+                f"KHÔNG mở trình duyệt. Tóm tắt rõ số đơn đã chuyển 16, chuyển 10, loại trừ xe ghép và cảnh báo DEBIT=0đ."
+            )
+            job = _launch_agentapi_job(
+                action_id=action_id,
+                title=f"[CHẠY THẬT] Đối chiếu DONE OneDrive → CMS ({p['lookback_months']} tháng)",
+                mode="WRITE",
+                params=p,
+                prompt=prompt,
+                model="flash",
+                hold_write_lock=True,
+            )
+            if job.get("status") == "ERROR":
+                return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
+            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+
+    # --- 8. WRITE (2-STEP): Dọn TT 9 quá ETA -> TT 16 ---
+    if action_id == "clean-status9-eta":
+        mode = str(body.get("mode") or "dry_run").strip().lower()
+        send_tg = bool(body.get("send_telegram", False))
+
+        if mode == "dry_run":
+            job = job_store.create_job(
+                action_id=action_id,
+                title="[Dry-Run] Dọn Trạng thái 9 quá ETA → 16",
+                mode="DRY_RUN",
+                engine="direct",
+                params={"send_telegram": send_tg},
+            )
+            try:
+                res = await asyncio.to_thread(cms_svc.run_clean_status9_eta, True, False)
+                if not res.get("ok"):
+                    err = res.get("message") or res.get("error") or "Dry-run thất bại"
+                    updated = job_store.update_job(job["job_id"], status="ERROR", error=err, result=res)
+                    return JSONResponse({"ok": False, "error": err, "job": updated, "result": res}, status_code=400)
+                s = res.get("summary") or {}
+                summary = (
+                    f"TT9 quá hạn ETA: {s.get('overdue_orders', 0)} đơn | "
+                    f"Sẽ chuyển 16: {s.get('moved_to_16', 0)} | "
+                    f"Loại xe nhiều TK: {s.get('excluded_multi_declaration', 0)}."
+                )
+                token = job_store.issue_confirm_token(action_id, {"send_telegram": send_tg}, summary=summary)
+                updated = job_store.update_job(job["job_id"], status="DONE", summary=summary, result=res)
+                return JSONResponse({"ok": True, "mode": "dry_run", "confirm_token": token, "job": updated, "result": res})
+            except Exception as exc:
+                updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+                return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
+
+        elif mode == "execute":
+            token = str(body.get("confirm_token") or "")
+            verified = job_store.consume_confirm_token(token, action_id)
+            if not verified:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "error": "Bắt buộc chạy Dry-Run (Xem trước) trước khi xác nhận Ghi lên CMS.",
+                    },
+                    status_code=400,
+                )
+            p = verified["params"]
+            tg_flag = "true" if p.get("send_telegram", False) else "false"
+            prompt = (
+                f"Đọc C:/Users/thuyn/.gemini/config/skills/eureka-cms-kho-tu-dong/SKILL.md và chạy ngầm "
+                f"MCP tool eureka-cms-warehouse/cms_process_status9_eta_overdue("
+                f"staff_id=5274, dry_run=false, send_telegram={tg_flag}). "
+                f"KHÔNG mở trình duyệt. Tóm tắt số đơn đã chuyển sang 16 và các xe ghép bị loại trừ."
+            )
+            job = _launch_agentapi_job(
+                action_id=action_id,
+                title="[CHẠY THẬT] Dọn Trạng thái 9 quá ETA → 16",
+                mode="WRITE",
+                params=p,
+                prompt=prompt,
+                model="flash",
+                hold_write_lock=True,
+            )
+            if job.get("status") == "ERROR":
+                return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
+            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+
+    # --- 9. WRITE (2-STEP): Nâng hạng gói VIP+1 ---
+    if action_id == "upgrade-vip-plus1":
+        mode = str(body.get("mode") or "dry_run").strip().lower()
+        csv_name = str(body.get("csv_file") or "").strip()
+        target_month = str(body.get("target_month") or "").strip()  # e.g. 12/2026
+        if not csv_name or not target_month:
+            return JSONResponse(
+                {"ok": False, "error": "Vui lòng chọn tên file CSV danh sách KH (trong Downloads) và Tháng hiệu lực (vd: 12/2026)."},
+                status_code=400,
+            )
+        csv_path = (DOWNLOADS_DIR / Path(csv_name).name).resolve()
+        if not csv_path.exists():
+            return JSONResponse({"ok": False, "error": f"Không tìm thấy file {csv_path}"}, status_code=404)
+
+        if mode == "dry_run":
+            prompt = (
+                f"Đọc kỹ Mục 5 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Thực hiện CHỈ ĐỌC (Dry-Run) kiểm tra nâng hạng gói VIP+1 cho danh sách khách hàng trong file {csv_path} "
+                f"cho kỳ tháng {target_month}. Tuyệt đối KHÔNG gọi /VipMonitor/AddMonitorVip. "
+                f"Phân loại rõ 4 nhóm: (a) Tạo mới đầu kỳ, (b) Bỏ qua đã phủ đủ hạn, (c) Tạo bù phần thiếu, (d) ELITE->ELITE+ nhập tay, "
+                f"và xuất file CSV DryRun vào Downloads."
+            )
+            token = job_store.issue_confirm_token(
+                action_id,
+                {"csv_path": str(csv_path), "target_month": target_month},
+                summary=f"Dry-run VIP+1 cho {csv_path.name} kỳ {target_month}",
+            )
+            job = _launch_agentapi_job(
+                action_id=action_id,
+                title=f"[Dry-Run] Nâng VIP+1 ({csv_path.name} · {target_month})",
+                mode="DRY_RUN",
+                params={"csv_path": str(csv_path), "target_month": target_month},
+                prompt=prompt,
+                model="flash",
+            )
+            return JSONResponse({"ok": True, "async": True, "mode": "dry_run", "confirm_token": token, "job": job})
+
+        elif mode == "execute":
+            token = str(body.get("confirm_token") or "")
+            verified = job_store.consume_confirm_token(token, action_id)
+            if not verified:
+                return JSONResponse(
+                    {"ok": False, "error": "Bắt buộc chạy Dry-Run VIP+1 trước khi xác nhận Ghi lên CMS."},
+                    status_code=400,
+                )
+            p = verified["params"]
+            prompt = (
+                f"Đọc kỹ Mục 5 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
+                f"Chị Thúy đã duyệt Dry-Run. Hãy thực thi nâng hạng gói VIP+1 trên CMS (/VipMonitor/AddMonitorVip) "
+                f"cho danh sách khách hàng trong {p['csv_path']} kỳ {p['target_month']} (luôn kiểm tra chống trùng trước khi tạo, "
+                f"không tạo cho ELITE->ELITE+) và xuất file kết quả kèm ID bản ghi CMS vào Downloads."
+            )
+            job = _launch_agentapi_job(
+                action_id=action_id,
+                title=f"[CHẠY THẬT] Nâng VIP+1 ({Path(p['csv_path']).name} · {p['target_month']})",
+                mode="WRITE",
+                params=p,
+                prompt=prompt,
+                model="flash",
+                hold_write_lock=True,
+            )
+            if job.get("status") == "ERROR":
+                return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
+            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+
+    return JSONResponse({"ok": False, "error": f"Không hỗ trợ action '{action_id}'."}, status_code=404)
+
+
+async def api_automations(request: Request):
+    def _load():
+        sidecars = agy_svc.list_sidecar_automations()
+        win_tasks = agy_svc.list_windows_tasks()
+        return {"ok": True, "sidecars": sidecars, "windows_tasks": win_tasks}
+
+    data = await asyncio.to_thread(_load)
+    return JSONResponse(data)
+
+
+async def api_conversation_detail(request: Request):
+    cid = str(request.path_params.get("cid") or "").strip()
+    if not cid:
+        return JSONResponse({"ok": False, "error": "Thiếu conversation_id"}, status_code=400)
+    data = await asyncio.to_thread(agy_svc.get_conversation_detail, cid)
+    return JSONResponse(data, status_code=200 if data.get("ok") else 404)
+
+
+async def api_run_sidecar_now(request: Request):
+    sc_name = str(request.path_params.get("name") or "").strip()
+    if not sc_name or "/" in sc_name or "\\" in sc_name or ".." in sc_name:
+        return JSONResponse({"ok": False, "error": "Tên sidecar không hợp lệ."}, status_code=400)
+    sc_file = SIDECAR_DIR / sc_name / "sidecar.json"
+    if not sc_file.exists():
+        return JSONResponse({"ok": False, "error": f"Không tìm thấy sidecar '{sc_name}'."}, status_code=404)
+
+    data = json.loads(sc_file.read_text(encoding="utf-8"))
+    args = data.get("args") or []
+    prompt = args[-1] if args else ""
+    if not prompt:
+        return JSONResponse({"ok": False, "error": "Sidecar không có prompt thực thi."}, status_code=400)
+
+    display_name = data.get("display_name") or sc_name
+    is_write = sc_name == "eureka-cms-kho-hang-tuan"
+    job = _launch_agentapi_job(
+        action_id=f"sidecar:{sc_name}",
+        title=f"Chạy ngay Automation: {display_name}",
+        mode="WRITE" if is_write else "READ",
+        params={"sidecar": sc_name},
+        prompt=prompt,
+        model="flash",
+        hold_write_lock=is_write,
+    )
+    if job.get("status") == "ERROR":
+        return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
+    return JSONResponse({"ok": True, "async": True, "job": job})
+
+
+async def api_run_wintask_now(request: Request):
+    body = await _read_json(request)
+    task_name = str(body.get("task_name") or "").strip()
+    job = job_store.create_job(
+        action_id="wintask",
+        title=f"Chạy Windows Task: {task_name}",
+        mode="READ",
+        engine="schtasks",
+        params={"task_name": task_name},
+    )
+    try:
+        res = await asyncio.to_thread(agy_svc.run_windows_task_now, task_name)
+        if res.get("ok"):
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=res.get("output") or "Đã kích hoạt Task.", result=res)
+            return JSONResponse({"ok": True, "job": updated, "result": res})
+        updated = job_store.update_job(job["job_id"], status="ERROR", error=res.get("output") or "Lỗi schtasks")
+        return JSONResponse({"ok": False, "error": updated["error"], "job": updated}, status_code=400)
+    except Exception as exc:
+        updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+        return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=400)
+
+
+async def api_jobs(request: Request):
+    mode = request.query_params.get("mode", "all")
+
+    def _load():
+        jobs = job_store.list_jobs(mode_filter=mode, limit=80)
+        agy_svc.sync_running_agentapi_jobs(jobs, job_store.update_job)
+        return job_store.list_jobs(mode_filter=mode, limit=80)
+
+    items = await asyncio.to_thread(_load)
+    return JSONResponse({"ok": True, "jobs": items})
+
+
+async def api_job_detail(request: Request):
+    jid = request.path_params.get("job_id", "")
+
+    def _load():
+        j = job_store.get_job(jid)
+        if j and j.get("status") == "RUNNING" and j.get("engine") == "agentapi":
+            agy_svc.sync_running_agentapi_jobs([j], job_store.update_job)
+            j = job_store.get_job(jid)
+        return j
+
+    job = await asyncio.to_thread(_load)
+    if not job:
+        return JSONResponse({"ok": False, "error": "Không tìm thấy job"}, status_code=404)
+    return JSONResponse({"ok": True, "job": job})
+
+
+async def api_downloads(request: Request):
+    def _scan():
+        items: List[Dict[str, Any]] = []
+        roots = [DOWNLOADS_DIR, DOWNLOADS_DIR / "cms_erk_exports"]
+        seen = set()
+        for r in roots:
+            if not r.exists():
+                continue
+            for p in r.iterdir():
+                if not p.is_file():
+                    continue
+                if p.suffix.lower() not in ALLOWED_DOWNLOAD_EXTS:
+                    continue
+                if p.name.startswith("~$"):
+                    continue
+                key = str(p.resolve())
+                if key in seen:
+                    continue
+                seen.add(key)
+                st = p.stat()
+                rel = p.relative_to(DOWNLOADS_DIR).as_posix()
+                items.append(
+                    {
+                        "name": p.name,
+                        "rel_path": rel,
+                        "size_bytes": st.st_size,
+                        "modified_ts": st.st_mtime,
+                        "modified_vn": datetime.fromtimestamp(st.st_mtime, tz=VN_TZ).strftime("%d/%m/%Y %H:%M"),
+                    }
+                )
+        items.sort(key=lambda x: x["modified_ts"], reverse=True)
+        return items[:60]
+
+    files = await asyncio.to_thread(_scan)
+    return JSONResponse({"ok": True, "files": files})
+
+
+async def api_download_file(request: Request):
+    rel = str(request.query_params.get("name") or "").strip().lstrip("/\\")
+    if not rel or ".." in rel:
+        return JSONResponse({"ok": False, "error": "Tên file không hợp lệ."}, status_code=400)
+    base_resolved = DOWNLOADS_DIR.resolve()
+    target = (DOWNLOADS_DIR / rel).resolve()
+    if base_resolved not in target.parents:
+        return JSONResponse({"ok": False, "error": "Đường dẫn bị từ chối."}, status_code=403)
+    if not target.is_file() or target.suffix.lower() not in ALLOWED_DOWNLOAD_EXTS:
+        return JSONResponse({"ok": False, "error": "Không tìm thấy file hợp lệ."}, status_code=404)
+    return FileResponse(str(target), filename=target.name)
+
+
+async def api_reports(request: Request):
+    category = str(request.query_params.get("category") or "all").strip().lower()
+    query = str(request.query_params.get("q") or "").strip().lower()
+
+    def _gather():
+        jobs = job_store.list_jobs(limit=100)
+        items = agy_svc.collect_all_report_files(jobs)
+        if category and category != "all":
+            items = [x for x in items if x.get("category") == category]
+        if query:
+            items = [
+                x
+                for x in items
+                if query in x["name"].lower()
+                or query in x["source_label"].lower()
+                or query in x["folder_hint"].lower()
+            ]
+        return items
+
+    files = await asyncio.to_thread(_gather)
+    return JSONResponse({"ok": True, "files": files})
+
+
+async def api_report_file_download(request: Request):
+    fid = str(request.path_params.get("file_id") or "").strip()
+    target = await asyncio.to_thread(agy_svc.resolve_report_file, fid)
+    if not target:
+        return JSONResponse({"ok": False, "error": "Không tìm thấy file báo cáo hợp lệ."}, status_code=404)
+    return FileResponse(str(target), filename=target.name)
+
+
+async def api_report_file_open(request: Request):
+    fid = str(request.path_params.get("file_id") or "").strip()
+    target = await asyncio.to_thread(agy_svc.resolve_report_file, fid)
+    if not target:
+        return JSONResponse({"ok": False, "error": "Không tìm thấy file báo cáo hợp lệ."}, status_code=404)
+    try:
+        os.startfile(str(target))
+        return JSONResponse({"ok": True, "opened": target.name})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+
+
+async def api_events(request: Request):
+    """Server-Sent Events (SSE) stream pushing Antigravity DB & job updates in real time."""
+
+    async def event_stream():
+        last_fp = None
+        last_ping = asyncio.get_event_loop().time()
+        try:
+            init_info = await asyncio.to_thread(agy_svc.get_antigravity_fingerprint)
+            last_fp = init_info["fingerprint"]
+            payload = json.dumps(
+                {
+                    "server_time_vn": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+                    "running_cids": init_info["running_cids"],
+                    "running_count": init_info["running_count"],
+                },
+                ensure_ascii=False,
+            )
+            yield f"event: connected\ndata: {payload}\n\n"
+
+            while True:
+                if await request.is_disconnected():
+                    break
+                await asyncio.sleep(1.5)
+                if await request.is_disconnected():
+                    break
+
+                info = await asyncio.to_thread(agy_svc.get_antigravity_fingerprint)
+                now_loop = asyncio.get_event_loop().time()
+                if info["fingerprint"] != last_fp:
+                    last_fp = info["fingerprint"]
+                    # Sync any running web jobs when DB changes
+                    await asyncio.to_thread(
+                        agy_svc.sync_running_agentapi_jobs,
+                        job_store.list_jobs(limit=50),
+                        job_store.update_job,
+                    )
+                    upd_payload = json.dumps(
+                        {
+                            "changed": True,
+                            "server_time_vn": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+                            "running_cids": info["running_cids"],
+                            "running_count": info["running_count"],
+                        },
+                        ensure_ascii=False,
+                    )
+                    yield f"event: antigravity_update\ndata: {upd_payload}\n\n"
+                    last_ping = now_loop
+                elif now_loop - last_ping >= 20.0:
+                    yield ": keepalive\n\n"
+                    last_ping = now_loop
+        except asyncio.CancelledError:
+            return
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+async def api_send_telegram(request: Request):
+    body = await _read_json(request)
+    text = str(body.get("text") or "").strip()
+    attach_rel = str(body.get("attach_file") or "").strip()
+    file_id = str(body.get("file_id") or "").strip()
+    if not text:
+        return JSONResponse({"ok": False, "error": "Nội dung gửi Telegram đang trống."}, status_code=400)
+
+    attach_path = None
+    if file_id:
+        rp = await asyncio.to_thread(agy_svc.resolve_report_file, file_id)
+        if rp:
+            attach_path = str(rp)
+    elif attach_rel and ".." not in attach_rel:
+        cand = (DOWNLOADS_DIR / attach_rel).resolve()
+        if DOWNLOADS_DIR.resolve() in cand.parents and cand.is_file():
+            attach_path = str(cand)
+
+    res = await asyncio.to_thread(cms_svc.send_telegram_report, text, attach_path)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 500)
+
+
+routes = [
+    Route("/", index_page, methods=["GET"]),
+    Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/events", api_events, methods=["GET"]),
+    Route("/api/cms/cookie", api_set_cookie, methods=["POST"]),
+    Route("/api/actions/{action_id}", api_run_action, methods=["POST"]),
+    Route("/api/automations", api_automations, methods=["GET"]),
+    Route("/api/automations/sidecar/{name}/run", api_run_sidecar_now, methods=["POST"]),
+    Route("/api/automations/wintask/run", api_run_wintask_now, methods=["POST"]),
+    Route("/api/conversations/{cid}", api_conversation_detail, methods=["GET"]),
+    Route("/api/jobs", api_jobs, methods=["GET"]),
+    Route("/api/jobs/{job_id}", api_job_detail, methods=["GET"]),
+    Route("/api/reports", api_reports, methods=["GET"]),
+    Route("/api/reports/file/{file_id}", api_report_file_download, methods=["GET"]),
+    Route("/api/reports/open/{file_id}", api_report_file_open, methods=["POST"]),
+    Route("/api/downloads", api_downloads, methods=["GET"]),
+    Route("/api/downloads/file", api_download_file, methods=["GET"]),
+    Route("/api/telegram/send", api_send_telegram, methods=["POST"]),
+    Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
+]
+
+app = Starlette(debug=False, routes=routes)
+
+
+if __name__ == "__main__":
+    host = os.environ.get("EUREKA_CMD_HOST", "127.0.0.1")
+    port = int(os.environ.get("EUREKA_CMD_PORT", "8787"))
+    uvicorn.run(app, host=host, port=port, log_level="info")
