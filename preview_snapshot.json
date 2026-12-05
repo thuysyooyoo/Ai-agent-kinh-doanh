@@ -1,0 +1,173 @@
+{
+  "health": {
+    "ok": true,
+    "agentapi_available": true,
+    "cms_sessions": {
+      "authenticated": true,
+      "warehouse_session": { "ok": true },
+      "read_session": { "ok": true }
+    },
+    "stats": {
+      "sidecars_total": 16,
+      "windows_tasks_total": 7,
+      "running_jobs": 0,
+      "alerts_count": 2
+    }
+  },
+  "automations": {
+    "sidecars": [
+      {
+        "id": "eureka-cms-kho-hang-tuan",
+        "display_name": "Eureka CMS Kho - Đối chiếu OneDrive DONE hàng tuần",
+        "group": "cms_business",
+        "group_label": "CMS & Kinh doanh",
+        "cron_human": "Thứ 2 hàng tuần · 09:00",
+        "latest_time_vn": "02/12/2026 09:00",
+        "ui_state": "ok",
+        "latest_cid": "demo-kho",
+        "latest_preview": "Đã đối chiếu 18 đơn trong ổ DONE: chuyển 14 đơn sang 16. Đã trả hàng, loại trừ 2 xe nhiều tờ khai, chuyển 2 đơn sang 10. Khách nhận hàng."
+      },
+      {
+        "id": "weekly-outlook-leads-scan",
+        "display_name": "Lọc Mail Tiềm Năng Outlook Đầu Tuần",
+        "group": "cms_business",
+        "group_label": "CMS & Kinh doanh",
+        "cron_human": "Thứ 2 hàng tuần · 08:00",
+        "latest_time_vn": "02/12/2026 08:05",
+        "ui_state": "warning",
+        "latest_cid": "demo-outlook",
+        "latest_preview": "Cảnh báo xác thực Outlook WAM (Code: 2150171662) — cần làm mới phiên đăng nhập Microsoft."
+      },
+      {
+        "id": "lp-k-hoch-ni-dung-tun",
+        "display_name": "Lập kế hoạch nội dung tuần",
+        "group": "branding_content",
+        "group_label": "Branding & Content",
+        "cron_human": "Thứ 6 hàng tuần · 16:00",
+        "latest_time_vn": "04/12/2026 16:06",
+        "ui_state": "ok",
+        "latest_cid": "demo-w49",
+        "latest_preview": "Đã lập mới lịch nội dung Tuần W49/2026 (STT 113–123) kèm 3 Options A/B/C chờ duyệt."
+      },
+      {
+        "id": "idea-n",
+        "display_name": "Nhắc nhở cập nhật Daily Notes",
+        "group": "ops_reminders",
+        "group_label": "Nhắc việc & Vận hành",
+        "cron_human": "Hàng ngày · 16:00",
+        "latest_time_vn": "04/12/2026 16:00",
+        "ui_state": "ok",
+        "latest_cid": "demo-daily",
+        "latest_preview": "Đã sẵn sàng nhận câu chuyện thực tế từ ô Ghi Nhật ký Ngày trên Command Center để lưu vào daily_notes.md."
+      }
+    ],
+    "windows_tasks": [
+      {
+        "task_name": "\\Eureka_Export_Weekly_Radar",
+        "short_name": "Eureka_Export_Weekly_Radar",
+        "ui_state": "error",
+        "last_result": "-2147024894",
+        "last_run": "30/11/2026 09:00",
+        "next_run": "07/12/2026 08:00",
+        "schedule": "Weekly · 8:00 AM",
+        "comment": "Radar cảnh báo sớm xuất khẩu"
+      },
+      {
+        "task_name": "\\Eureka_Marketing_Daily_9AM_Zalo",
+        "short_name": "Eureka_Marketing_Daily_9AM_Zalo",
+        "ui_state": "ok",
+        "last_result": "0",
+        "last_run": "05/12/2026 09:00",
+        "next_run": "06/12/2026 09:00",
+        "schedule": "Daily · 9:00 AM",
+        "comment": "Báo cáo Marketing 9h sáng"
+      }
+    ]
+  },
+  "reports": [
+    {
+      "file_id": "demo-1",
+      "name": "Don_Shop_Phat_Hang_Qua_2_Thang_Co_Debit.csv",
+      "source_label": "CMS / Customer Awards",
+      "category": "cms_business",
+      "folder_hint": "Downloads (Mẫu)",
+      "size_bytes": 18432,
+      "modified_vn": "03/12/2026 17:20"
+    },
+    {
+      "file_id": "demo-2",
+      "name": "Weekly_Content_Calendar.xlsx",
+      "source_label": "Lập kế hoạch nội dung tuần",
+      "category": "branding_content",
+      "folder_hint": "AI branding\\reports\\plan1",
+      "size_bytes": 54200,
+      "modified_vn": "04/12/2026 16:06"
+    }
+  ],
+  "demo_conversations": {
+    "demo-w49": {
+      "conversation_id": "demo-w49",
+      "title": "Lập Lịch Nội Dung Tuần Mới (Mẫu Preview)",
+      "status": "CASCADE_RUN_STATUS_IDLE",
+      "step_count": 100,
+      "last_modified_vn": "04/12/2026 16:06",
+      "final_report_markdown": "### Bảng Tổng hợp Lịch Tuần W49/2026 (Mẫu)\n\n| STT | Ngày | Nền tảng | Option A (Chủ đề chính) | Trạng thái |\n| :--- | :--- | :--- | :--- | :--- |\n| 113 | Thứ Hai | Facebook | Drewry WCI đảo chiều tăng +7% kèm PSS<br>Chiến lược chốt booking | Chờ duyệt |\n| 114 | Thứ Ba | YouTube | Samuel Cunard 1840: Người khai sinh giờ tàu chạy cố định | Chờ duyệt |",
+      "agent_markdown": "Bản mẫu giao diện bảng Markdown trên Netlify Preview.",
+      "mentioned_files": []
+    }
+  },
+  "demo_customer_360": {
+    "ok": true,
+    "customer_code": "DEMO-KH",
+    "full_name": "Khách hàng Mẫu (Bản Preview Netlify)",
+    "sale": "NV Kinh Doanh",
+    "balance_available": 0,
+    "debit_grace_days": 5,
+    "vip_revenue": {
+      "year": 2026,
+      "level_old": "BASIC",
+      "level_now": "PRO",
+      "vip_real": "PRO",
+      "total_revenue_old": 46181599,
+      "total_revenue_now": 169416005
+    },
+    "current_debt_vnd": 14500000,
+    "debt_orders_count": 2,
+    "overdue_debt_count": 1,
+    "debt_orders": [
+      {
+        "order_code": "DEMO-101",
+        "status_name": "Khách nhận hàng",
+        "order_date": "10/11/2026",
+        "total_money": 14500000,
+        "pay_money": 0,
+        "remain": 14500000,
+        "is_overdue_debt": true,
+        "overdue_days": 9,
+        "cms_link": "#"
+      }
+    ],
+    "pause_warning": {
+      "is_paused": false,
+      "level": "ok",
+      "days_since_last_order": 6,
+      "last_order_date": "29/11/2026",
+      "last_order_code": "DEMO-105",
+      "message": "Đang đi đơn đều: Đơn đặt xong gần nhất cách đây 6 ngày (DEMO-105 · 29/11/2026)."
+    },
+    "monthly_chart_12m": [
+      { "month": "01/2026", "orders": 2, "packages": 12, "weight_kg": 420, "volume_m3": 2.4 },
+      { "month": "02/2026", "orders": 1, "packages": 5, "weight_kg": 180, "volume_m3": 1.1 },
+      { "month": "03/2026", "orders": 3, "packages": 18, "weight_kg": 610, "volume_m3": 3.8 },
+      { "month": "04/2026", "orders": 4, "packages": 22, "weight_kg": 890, "volume_m3": 5.2 },
+      { "month": "05/2026", "orders": 2, "packages": 9, "weight_kg": 310, "volume_m3": 1.9 },
+      { "month": "06/2026", "orders": 5, "packages": 30, "weight_kg": 1120, "volume_m3": 6.4 },
+      { "month": "07/2026", "orders": 3, "packages": 16, "weight_kg": 540, "volume_m3": 3.1 },
+      { "month": "08/2026", "orders": 4, "packages": 25, "weight_kg": 980, "volume_m3": 5.7 },
+      { "month": "09/2026", "orders": 6, "packages": 34, "weight_kg": 1350, "volume_m3": 7.9 },
+      { "month": "10/2026", "orders": 5, "packages": 28, "weight_kg": 1050, "volume_m3": 6.1 },
+      { "month": "11/2026", "orders": 4, "packages": 21, "weight_kg": 860, "volume_m3": 4.9 },
+      { "month": "12/2026", "orders": 2, "packages": 10, "weight_kg": 390, "volume_m3": 2.2 }
+    ]
+  }
+}

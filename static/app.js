@@ -1,0 +1,1276 @@
+const IS_LOCAL = ["127.0.0.1", "localhost", ""].includes(location.hostname);
+const BRIDGE_URL_KEY = "erk_bridge_url";
+const BRIDGE_TOKEN_KEY = "erk_bridge_token";
+
+function parseBridgeHash() {
+  const h = (location.hash || "").replace(/^#/, "");
+  if (!h || (!h.includes("bridge=") && !h.includes("token="))) return;
+  try {
+    const params = new URLSearchParams(h);
+    const bUrl = (params.get("bridge") || "").trim().replace(/\/+$/, "");
+    const bTok = (params.get("token") || "").trim();
+    if (bUrl && bTok) {
+      localStorage.setItem(BRIDGE_URL_KEY, bUrl);
+      localStorage.setItem(BRIDGE_TOKEN_KEY, bTok);
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+  } catch (_) {}
+}
+parseBridgeHash();
+
+function getBridgeUrl() {
+  if (IS_LOCAL) return "";
+  return (localStorage.getItem(BRIDGE_URL_KEY) || "").trim().replace(/\/+$/, "");
+}
+function getBridgeToken() {
+  if (IS_LOCAL) return "";
+  return (localStorage.getItem(BRIDGE_TOKEN_KEY) || "").trim();
+}
+function isBridgeConnected() {
+  return !IS_LOCAL && Boolean(getBridgeUrl() && getBridgeToken());
+}
+function isConnectedMode() {
+  return IS_LOCAL || isBridgeConnected();
+}
+function apiUrl(path) {
+  const base = getBridgeUrl();
+  return base ? `${base}${path}` : path;
+}
+function withTokenQuery(path) {
+  const tok = getBridgeToken();
+  if (!tok) return path;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}token=${encodeURIComponent(tok)}`;
+}
+
+const state = {
+  automations: { sidecars: [], windows_tasks: [] },
+  activeTab: "all",
+  lastResultSummary: "",
+  lastCsvFile: "",
+  lastModalMarkdown: "",
+  reportModalData: null,
+  reportView: "final",
+  pendingConfirm: null,
+  eventSource: null,
+  sseDebounce: null,
+  reportDebounce: null,
+  previewData: null,
+  c360Data: null,
+  c360Metric: "volume_m3",
+};
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fmtNum(v) {
+  const n = Number(v || 0);
+  return Number.isFinite(n) ? n.toLocaleString("vi-VN") : "0";
+}
+
+function toast(msg, type = "info") {
+  const box = document.getElementById("toast-container");
+  const el = document.createElement("div");
+  el.className = `toast ${type === "err" ? "toast-err" : type === "ok" ? "toast-ok" : ""}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+function openModal(id) {
+  document.getElementById(id).classList.remove("hidden");
+}
+function closeModal(id) {
+  document.getElementById(id).classList.add("hidden");
+  if (id === "modal-report") {
+    state.reportModalData = null;
+  }
+}
+
+/* ---------------- GFM MARKDOWN BLOCK RENDERER ---------------- */
+function formatInlineMd(rawText) {
+  let s = esc(rawText);
+  // Restore intentional <br> line breaks inside markdown table cells
+  s = s.replace(/&lt;br\s*\/?&gt;/gi, "<br/>");
+  // Inline code first (protect content inside backticks)
+  const codeTokens = [];
+  s = s.replace(/`([^`]+)`/g, (_, inner) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code>${inner}</code>`);
+    return `@@CODE_${idx}@@`;
+  });
+  // Markdown links
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  s = s.replace(/\[([^\]]+)\]\((file:\/\/\/[^\s)]+)\)/g, '<span class="md-file-pill" title="$2">📄 $1</span>');
+  // Bold & Italic
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+  // Restore code spans
+  s = s.replace(/@@CODE_(\d+)@@/g, (_, idx) => codeTokens[Number(idx)] || "");
+  return s;
+}
+
+function isTableSeparator(line) {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|") || !trimmed.includes("-")) return false;
+  const cells = splitTableRow(trimmed);
+  return cells.length > 0 && cells.every((c) => /^:?-{2,}:?$/.test(c.trim()));
+}
+
+function splitTableRow(line) {
+  let s = line.trim();
+  if (s.startsWith("|")) s = s.slice(1);
+  if (s.endsWith("|")) s = s.slice(0, -1);
+  // Split on unescaped pipes
+  const out = [];
+  let cur = "";
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === "\\" && s[i + 1] === "|") {
+      cur += "|";
+      i++;
+    } else if (s[i] === "|") {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += s[i];
+    }
+  }
+  out.push(cur.trim());
+  return out;
+}
+
+function renderMarkdown(md) {
+  if (!md || !md.trim()) {
+    return "<p class='muted'>Chưa có nội dung báo cáo.</p>";
+  }
+  const lines = String(md).replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // 1. Code fence ```
+    if (trimmed.startsWith("```")) {
+      const codeLines = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push(`<pre><code>${esc(codeLines.join("\n"))}</code></pre>`);
+      continue;
+    }
+
+    // 2. GFM Table
+    if (trimmed.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headers = splitTableRow(trimmed);
+      i += 2; // skip header + separator
+      const rows = [];
+      while (i < lines.length && lines[i].trim().includes("|") && lines[i].trim() !== "") {
+        rows.push(splitTableRow(lines[i]));
+        i++;
+      }
+      const thHtml = headers.map((h) => `<th>${formatInlineMd(h)}</th>`).join("");
+      const tbHtml = rows
+        .map((r) => {
+          const tds = headers
+            .map((_, idx) => `<td>${formatInlineMd(r[idx] ?? "")}</td>`)
+            .join("");
+          return `<tr>${tds}</tr>`;
+        })
+        .join("");
+      out.push(
+        `<div class="md-table-wrap"><table class="md-table"><thead><tr>${thHtml}</tr></thead><tbody>${tbHtml}</tbody></table></div>`
+      );
+      continue;
+    }
+
+    // 3. Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      out.push("<hr/>");
+      i++;
+      continue;
+    }
+
+    // 4. Headings
+    const hMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+    if (hMatch) {
+      const lvl = hMatch[1].length;
+      out.push(`<h${lvl}>${formatInlineMd(hMatch[2])}</h${lvl}>`);
+      i++;
+      continue;
+    }
+
+    // 5. Blockquote / GitHub Alert
+    if (trimmed.startsWith(">")) {
+      const qLines = [];
+      while (i < lines.length && lines[i].trim().startsWith(">")) {
+        qLines.push(lines[i].trim().replace(/^>\s?/, ""));
+        i++;
+      }
+      const qRaw = qLines.join("\n");
+      let cls = "md-quote";
+      if (/\[!(WARNING|IMPORTANT)\]/i.test(qRaw)) cls += " md-warn";
+      else if (/\[!(CAUTION|CRITICAL)\]/i.test(qRaw)) cls += " md-danger";
+      const cleanQ = qRaw.replace(/\[![A-Z]+\]\s*/gi, "");
+      out.push(`<div class="${cls}">${formatInlineMd(cleanQ).replace(/\n/g, "<br/>")}</div>`);
+      continue;
+    }
+
+    // 6. Unordered list
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+        items.push(lines[i].trim().replace(/^[-*+]\s+/, ""));
+        i++;
+      }
+      out.push(`<ul>${items.map((it) => `<li>${formatInlineMd(it)}</li>`).join("")}</ul>`);
+      continue;
+    }
+
+    // 7. Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(lines[i].trim().replace(/^\d+\.\s+/, ""));
+        i++;
+      }
+      out.push(`<ol>${items.map((it) => `<li>${formatInlineMd(it)}</li>`).join("")}</ol>`);
+      continue;
+    }
+
+    // 8. Paragraph
+    const pLines = [];
+    while (
+      i < lines.length &&
+      lines[i].trim() !== "" &&
+      !lines[i].trim().startsWith("#") &&
+      !lines[i].trim().startsWith("```") &&
+      !lines[i].trim().startsWith(">") &&
+      !/^[-*+]\s+/.test(lines[i].trim()) &&
+      !/^\d+\.\s+/.test(lines[i].trim()) &&
+      !(lines[i].trim().includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+    ) {
+      pLines.push(lines[i].trim());
+      i++;
+    }
+    if (pLines.length) {
+      out.push(`<p>${pLines.map(formatInlineMd).join("<br/>")}</p>`);
+    } else {
+      i++;
+    }
+  }
+
+  return `<div class="md-view">${out.join("")}</div>`;
+}
+
+async function apiFetch(path, opts = {}) {
+  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const tok = getBridgeToken();
+  if (tok) headers["X-Bridge-Token"] = tok;
+  const resp = await fetch(apiUrl(path), {
+    ...opts,
+    headers,
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data.error || data.message || `HTTP ${resp.status}`);
+  }
+  return data;
+}
+
+/* ---------------- HEALTH & REALTIME SSE ---------------- */
+function setPill(id, stateType, html, pulse = false) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const cls =
+    stateType === "ok"
+      ? "pill-ok"
+      : stateType === "err"
+      ? "pill-err"
+      : stateType === "warn"
+      ? "pill-warn"
+      : "pill-neutral";
+  el.className = `pill ${cls}${pulse ? " pill-pulse" : ""}`;
+  el.innerHTML = `<span class="dot"></span> ${html}`;
+}
+
+async function loadHealth() {
+  if (!isConnectedMode() && state.previewData) {
+    const data = state.previewData.health;
+    setPill("pill-kho", "ok", `Kho CMS: <strong>Preview Mẫu</strong>`);
+    setPill("pill-read", "ok", `Đọc/Xuất CMS: <strong>Preview Mẫu</strong>`);
+    setPill("pill-agy", "ok", `Antigravity: <strong>Local Only</strong>`);
+    setPill("pill-sse", "warn", `Realtime: <strong>Netlify Preview</strong>`);
+    setPill("pill-alerts", "warn", `Đang chạy: <strong>0</strong> · Cảnh báo: <strong>${data.stats.alerts_count}</strong>`);
+    return;
+  }
+  try {
+    const data = await apiFetch("/api/health");
+    const khoOk = data.cms_sessions?.warehouse_session?.ok;
+    const readOk = data.cms_sessions?.read_session?.ok;
+    const agyOk = data.agentapi_available;
+
+    setPill("pill-kho", khoOk ? "ok" : "err", `Kho CMS: <strong>${khoOk ? "Đang kết nối" : "Hết phiên"}</strong>`);
+    setPill("pill-read", readOk ? "ok" : "err", `Đọc/Xuất CMS: <strong>${readOk ? "Đang kết nối" : "Hết phiên"}</strong>`);
+    setPill("pill-agy", agyOk ? "ok" : "err", `Antigravity: <strong>${agyOk ? "Sẵn sàng" : "Thiếu CLI"}</strong>`);
+
+    const st = data.stats || {};
+    const alertType = st.alerts_count > 0 ? "warn" : "ok";
+    setPill(
+      "pill-alerts",
+      alertType,
+      `Đang chạy: <strong>${st.running_jobs || 0}</strong> · Cảnh báo: <strong>${st.alerts_count || 0}</strong>`
+    );
+
+    const lockEl = document.getElementById("write-lock-badge");
+    if (data.active_write_job) lockEl.classList.remove("hidden");
+    else lockEl.classList.add("hidden");
+  } catch (err) {
+    toast("Không tải được trạng thái hệ thống: " + err.message, "err");
+    if (isBridgeConnected()) {
+      setPill("pill-sse", "err", `Bridge: <strong>Mất kết nối Tunnel</strong>`);
+    }
+  }
+}
+
+function connectRealtimeSSE() {
+  if (!isConnectedMode()) return;
+  if (state.eventSource) {
+    try {
+      state.eventSource.close();
+    } catch (_) {}
+  }
+  const es = new EventSource(apiUrl(withTokenQuery("/api/events")));
+  state.eventSource = es;
+
+  es.addEventListener("connected", (ev) => {
+    const d = JSON.parse(ev.data || "{}");
+    const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
+    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`);
+  });
+
+  es.addEventListener("antigravity_update", (ev) => {
+    const d = JSON.parse(ev.data || "{}");
+    const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
+    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`, true);
+
+    clearTimeout(state.sseDebounce);
+    state.sseDebounce = setTimeout(() => {
+      loadAutomations();
+      loadJobs();
+      loadReports();
+      loadHealth();
+      if (state.reportModalData?.conversation_id) {
+        viewConversation(state.reportModalData.conversation_id, true);
+      }
+    }, 550);
+  });
+
+  es.onerror = () => {
+    setPill("pill-sse", "warn", `Realtime: <strong>Đang nối lại...</strong>`);
+  };
+}
+
+/* ---------------- COOKIE MODAL ---------------- */
+document.getElementById("btn-open-cookie").addEventListener("click", () => {
+  document.getElementById("cookie-status-msg").innerHTML = "";
+  openModal("modal-cookie");
+});
+
+async function submitCookie() {
+  const val = document.getElementById("cookie-input").value.trim();
+  const msgEl = document.getElementById("cookie-status-msg");
+  if (!val) {
+    msgEl.innerHTML = `<span class="red-text">Vui lòng dán chuỗi Cookie CMS.</span>`;
+    return;
+  }
+  msgEl.innerHTML = "Đang nạp & kiểm tra phiên với CMS...";
+  try {
+    const res = await apiFetch("/api/cms/cookie", {
+      method: "POST",
+      body: JSON.stringify({ cookie: val }),
+    });
+    if (res.ok) {
+      msgEl.innerHTML = `<span class="green-text"><strong>Thành công!</strong> Cả 2 MCP Kho và Đọc/Xuất đã xác thực OK.</span>`;
+      toast("Đã đồng bộ Cookie CMS thành công", "ok");
+      loadHealth();
+    } else {
+      msgEl.innerHTML = `<span class="red-text">Cookie chưa hợp lệ hoặc đã hết hạn.</span>`;
+    }
+  } catch (err) {
+    msgEl.innerHTML = `<span class="red-text">Lỗi: ${esc(err.message)}</span>`;
+  }
+}
+
+/* ---------------- QUICK ACTIONS ---------------- */
+function showResultPanel(title, subtitle, bodyHtml, { summaryText = "", csvFile = "" } = {}) {
+  const panel = document.getElementById("result-panel");
+  document.getElementById("result-title").textContent = title;
+  document.getElementById("result-subtitle").textContent = subtitle;
+  document.getElementById("result-body").innerHTML = bodyHtml;
+
+  state.lastResultSummary = summaryText;
+  state.lastCsvFile = csvFile;
+
+  const btnTg = document.getElementById("btn-res-telegram");
+  const btnCsv = document.getElementById("btn-res-csv");
+  if (summaryText) btnTg.classList.remove("hidden");
+  else btnTg.classList.add("hidden");
+  if (csvFile) {
+    btnCsv.href = apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(csvFile)}`));
+    btnCsv.classList.remove("hidden");
+  } else {
+    btnCsv.classList.add("hidden");
+  }
+
+  panel.classList.remove("hidden");
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+document.getElementById("btn-res-telegram").addEventListener("click", async () => {
+  if (!state.lastResultSummary) return;
+  try {
+    await apiFetch("/api/telegram/send", {
+      method: "POST",
+      body: JSON.stringify({ text: state.lastResultSummary, attach_file: state.lastCsvFile || "" }),
+    });
+    toast("Đã gửi báo cáo sang Telegram!", "ok");
+  } catch (err) {
+    toast("Gửi Telegram thất bại: " + err.message, "err");
+  }
+});
+
+function onAwardsModeChange() {
+  const mode = document.getElementById("in-awards-mode").value;
+  document.getElementById("aw-box-ranking").classList.toggle("hidden", mode !== "ranking");
+  document.getElementById("aw-box-range").classList.toggle("hidden", mode !== "top_week" && mode !== "milestone");
+  document.getElementById("aw-box-milestone").classList.toggle("hidden", mode !== "milestone");
+  document.getElementById("aw-box-month").classList.toggle("hidden", mode !== "month_completed");
+}
+
+function renderCustomer12mChart(metric = "volume_m3") {
+  state.c360Metric = metric;
+  const r = state.c360Data;
+  if (!r || !r.monthly_chart_12m) return "";
+  const series = r.monthly_chart_12m;
+  const labelMap = {
+    volume_m3: { title: "Thể tích (m³)", unit: "m³", color: "#0f766e" },
+    weight_kg: { title: "Cân nặng (kg)", unit: "kg", color: "#2563eb" },
+    orders: { title: "Số đơn hàng", unit: "đơn", color: "#d97706" },
+  };
+  const cfg = labelMap[metric] || labelMap.volume_m3;
+  const maxVal = Math.max(...series.map((x) => Number(x[metric] || 0)), 1);
+
+  const W = 720;
+  const H = 210;
+  const padL = 18;
+  const padR = 14;
+  const padT = 26;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const barSlot = plotW / series.length;
+  const barW = Math.min(34, barSlot * 0.62);
+
+  const bars = series
+    .map((m, idx) => {
+      const val = Number(m[metric] || 0);
+      const bh = maxVal > 0 ? Math.max(val > 0 ? 4 : 0, (val / maxVal) * plotH) : 0;
+      const x = padL + idx * barSlot + (barSlot - barW) / 2;
+      const y = padT + plotH - bh;
+      const valText =
+        metric === "orders"
+          ? fmtNum(val)
+          : val >= 100
+          ? fmtNum(Math.round(val))
+          : val.toFixed(1);
+      return `
+        <g>
+          <title>${esc(m.month)}: ${valText} ${cfg.unit} · ${m.orders} đơn · ${fmtNum(m.weight_kg)} kg · ${m.volume_m3} m³</title>
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${val > 0 ? cfg.color : '#e2e8f0'}" />
+          ${val > 0 ? `<text x="${(x + barW / 2).toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">${valText}</text>` : ""}
+          <text x="${(x + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" fill="#475569">${esc(m.month)}</text>
+        </g>`;
+    })
+    .join("");
+
+  const total12Orders = series.reduce((s, x) => s + Number(x.orders || 0), 0);
+  const total12Kg = series.reduce((s, x) => s + Number(x.weight_kg || 0), 0);
+  const total12M3 = series.reduce((s, x) => s + Number(x.volume_m3 || 0), 0);
+
+  return `
+    <div class="chart-card">
+      <div class="chart-head">
+        <h4>📊 Biến động lượng hàng 12 tháng gần nhất (${cfg.title}) · Tổng: ${fmtNum(total12Orders)} đơn · ${fmtNum(Math.round(total12Kg))} kg · ${total12M3.toFixed(2)} m³</h4>
+        <div class="tabs">
+          <button class="tab ${metric === "volume_m3" ? "active" : ""}" onclick="updateC360ChartMetric('volume_m3')">Thể tích (m³)</button>
+          <button class="tab ${metric === "weight_kg" ? "active" : ""}" onclick="updateC360ChartMetric('weight_kg')">Cân nặng (kg)</button>
+          <button class="tab ${metric === "orders" ? "active" : ""}" onclick="updateC360ChartMetric('orders')">Số đơn</button>
+        </div>
+      </div>
+      <div class="chart-svg-wrap">
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}">
+          <line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#cbd5e1" stroke-width="1" />
+          ${bars}
+        </svg>
+      </div>
+    </div>`;
+}
+
+function updateC360ChartMetric(metric) {
+  const host = document.getElementById("c360-chart-host");
+  if (host) host.innerHTML = renderCustomer12mChart(metric);
+}
+
+async function runReadAction(actionId) {
+  if (!isConnectedMode()) {
+    if (actionId === "customer-360" && state.previewData?.demo_customer_360) {
+      const demo = state.previewData.demo_customer_360;
+      renderDirectActionResult("customer-360", demo, { title: "Tra cứu 360° KH (Bản mẫu Netlify Preview)", summary: demo.pause_warning.message });
+      return;
+    }
+    toast("Đang ở chế độ Preview tĩnh. Bấm '🔗 Cấu hình Bridge' để nối về máy tính chạy CMS & Antigravity thật.", "err");
+    return;
+  }
+
+  let payload = {};
+  if (actionId === "shop-shipped-overdue") {
+    payload = { months: Number(document.getElementById("in-overdue-months").value || 2) };
+    showResultPanel(
+      "Đang quét CMS...",
+      "Vui lòng đợi 2–5 giây để kiểm tra công nợ từng đơn...",
+      "<p>Đang gọi API <code>/order/search</code> &amp; <code>GetDebitOrder</code>...</p>"
+    );
+  } else if (actionId === "customer-awards") {
+    const mode = document.getElementById("in-awards-mode").value;
+    payload = {
+      mode,
+      complete_to_date: document.getElementById("in-awards-date").value.trim(),
+      from_date: document.getElementById("in-awards-from").value.trim(),
+      to_date: document.getElementById("in-awards-to").value.trim(),
+      min_orders: Number(document.getElementById("in-awards-min").value || 2),
+      milestone_note: document.getElementById("in-awards-note").value.trim(),
+      month_check: document.getElementById("in-awards-month").value.trim(),
+    };
+  } else if (actionId === "inbound-today") {
+    payload = { date: document.getElementById("in-inbound-date").value.trim() };
+    showResultPanel("Đang tải thống kê kho...", "", "<p>Đang gọi CMS...</p>");
+  } else if (actionId === "daily-note") {
+    const content = document.getElementById("in-note-content").value.trim();
+    if (!content) return toast("Vui lòng nhập nội dung câu chuyện / sự kiện trong ngày.", "err");
+    payload = {
+      title: document.getElementById("in-note-title").value.trim(),
+      content,
+      lesson: document.getElementById("in-note-lesson").value.trim(),
+      use_antigravity: document.getElementById("in-note-agy").checked,
+    };
+    showResultPanel("Đang lưu Nhật ký Ngày...", "", "<p>Đang xử lý lưu vào <code>daily_notes.md</code>...</p>");
+  } else if (actionId === "customer-360") {
+    const code = document.getElementById("in-cust-code").value.trim().toUpperCase();
+    if (!code) return toast("Vui lòng nhập Mã khách hàng.", "err");
+    payload = { customer_code: code };
+    showResultPanel(`Đang tra cứu 360° KH ${code}...`, "", "<p>Đang kiểm tra VIP thực tế, công nợ quá hạn và lượng hàng 12 tháng...</p>");
+  } else if (actionId === "profit-vip-ytd") {
+    payload = {
+      year: Number(document.getElementById("in-ytd-year").value || 2026),
+      to_month: Number(document.getElementById("in-ytd-month").value || 12),
+    };
+  }
+
+  try {
+    const res = await apiFetch(`/api/actions/${actionId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+
+    if (res.async) {
+      toast(`Đã khởi chạy ngầm qua Antigravity (Job ${res.job.job_id})`, "ok");
+      showResultPanel(
+        res.job.title,
+        `Đang chạy ngầm qua Antigravity · Job ID: ${res.job.job_id}`,
+        `<p>Hệ thống đang chạy ngầm trong phiên Antigravity. Trạng thái sẽ tự động đẩy lên Realtime qua SSE.</p>`
+      );
+      if (actionId === "daily-note") {
+        document.getElementById("in-note-title").value = "";
+        document.getElementById("in-note-content").value = "";
+        document.getElementById("in-note-lesson").value = "";
+      }
+      loadJobs();
+      return;
+    }
+
+    renderDirectActionResult(actionId, res.result, res.job);
+    if (actionId === "daily-note") {
+      document.getElementById("in-note-title").value = "";
+      document.getElementById("in-note-content").value = "";
+      document.getElementById("in-note-lesson").value = "";
+    }
+    loadJobs();
+    loadReports();
+    loadDownloads();
+  } catch (err) {
+    toast("Lỗi thực thi: " + err.message, "err");
+    showResultPanel("Lỗi thực thi", actionId, `<p class="red-text">${esc(err.message)}</p>`);
+    loadJobs();
+  }
+}
+
+function renderDirectActionResult(actionId, r, job) {
+  if (actionId === "shop-shipped-overdue") {
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Tổng trạng thái 7</div><div class="kpi-val">${fmtNum(r.total_status7)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Quá ${r.months} tháng (&le; ${esc(r.cutoff_date)})</div><div class="kpi-val">${fmtNum(r.overdue_count)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Phát sinh Debit &gt; 0</div><div class="kpi-val">${fmtNum(r.has_debit_count)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Còn dư nợ chưa thu hết</div><div class="kpi-val red-text">${fmtNum(r.unpaid_count)} đơn · ${fmtNum(r.sum_remain)} đ</div></div>
+      </div>`;
+    const khRows = (r.by_customer || [])
+      .map(
+        (c) => `
+      <tr>
+        <td><strong>${esc(c.customer_code)}</strong></td>
+        <td>${esc(c.sale)}</td>
+        <td class="num">${fmtNum(c.orders)}</td>
+        <td class="num">${fmtNum(c.unpaid_orders)}</td>
+        <td class="num">${fmtNum(c.debit)}</td>
+        <td class="num ${c.remain > 0 ? "red-text" : ""}"><strong>${fmtNum(c.remain)}</strong></td>
+      </tr>`
+      )
+      .join("");
+    const ordRows = (r.orders || [])
+      .slice(0, 80)
+      .map(
+        (o, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><a href="${esc(o.cms_link)}" target="_blank">${esc(o.order_code)}</a></td>
+        <td>${esc(o.customer_code)}</td>
+        <td>${esc(o.sale)}</td>
+        <td>${esc(o.shop_delivery_date || o.order_date)}</td>
+        <td class="num">${fmtNum(o.overdue_days)}d</td>
+        <td class="num">${fmtNum(o.debit_total_money)}</td>
+        <td class="num ${o.remain_money > 0 ? "red-text" : ""}">${fmtNum(o.remain_money)}</td>
+      </tr>`
+      )
+      .join("");
+    const html = `
+      ${kpis}
+      <h4>Theo Khách hàng (${(r.by_customer || []).length} KH)</h4>
+      <div class="table-wrap max-h" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Mã KH</th><th>Sale</th><th class="num">Số đơn</th><th class="num">Đơn còn nợ</th><th class="num">Tổng Debit</th><th class="num">Còn nợ</th></tr></thead><tbody>${khRows}</tbody></table>
+      </div>
+      <h4>Chi tiết đơn (hiển thị tối đa 80/${(r.orders || []).length} đơn — tải CSV để xem đủ)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã đơn</th><th>KH</th><th>Sale</th><th>Ngày Shop phát</th><th class="num">Quá hạn</th><th class="num">Debit</th><th class="num">Còn nợ</th></tr></thead><tbody>${ordRows}</tbody></table>
+      </div>`;
+    showResultPanel(job.title, job.summary, html, { summaryText: job.summary, csvFile: r.csv_file });
+    return;
+  }
+
+  if (actionId === "inbound-today") {
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Ngày</div><div class="kpi-val">${esc(r.date)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Mã kiện / Số kiện</div><div class="kpi-val">${fmtNum(r.total_record)} / ${fmtNum(r.total_package)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng cân nặng</div><div class="kpi-val">${fmtNum(r.total_weight_kg)} kg</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng thể tích</div><div class="kpi-val">${fmtNum(r.total_volume_m3)} m³</div></div>
+      </div>`;
+    const rows =
+      (r.by_status_today || [])
+        .map(
+          (s) =>
+            `<tr><td>${esc(s.status_name)}</td><td class="num">${fmtNum(s.records)}</td><td class="num">${fmtNum(s.packages)}</td><td class="num">${fmtNum(s.weight_kg)}</td><td class="num">${fmtNum(s.volume_m3)}</td></tr>`
+        )
+        .join("") || "<tr><td colspan='5' class='muted'>Không có kiện phát sinh trong ngày này.</td></tr>";
+    showResultPanel(
+      job.title,
+      job.summary,
+      `${kpis}<div class="table-wrap"><table class="data-table"><thead><tr><th>Trạng thái</th><th class="num">Mã kiện</th><th class="num">Số kiện</th><th class="num">Kg</th><th class="num">m³</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+      { summaryText: job.summary }
+    );
+    return;
+  }
+
+  if (actionId === "daily-note") {
+    showResultPanel(
+      job.title,
+      `Đã lưu vào ${r.file_path}`,
+      `<div class="alert-banner alert-ok">✅ Đã lưu câu chuyện "<strong>${esc(r.title)}</strong>" vào mục <code>Ngày ${esc(r.date)}</code> trong <code>daily_notes.md</code>.</div>`
+    );
+    return;
+  }
+
+  if (actionId === "customer-360") {
+    state.c360Data = r;
+    const vr = r.vip_revenue || {};
+    const pw = r.pause_warning || {};
+    const pwCls = pw.level === "danger" ? "alert-danger" : pw.level === "warning" ? "alert-warning" : "alert-ok";
+    const pwIcon = pw.level === "danger" ? "🚨" : pw.level === "warning" ? "⚠️" : "✅";
+    const kpis = `
+      <div class="alert-banner ${pwCls}">${pwIcon} ${esc(pw.message || "")}</div>
+      <div class="kpi-row">
+        <div class="kpi-box">
+          <div class="kpi-lbl">Hạng VIP thực tế (${vr.year || ""})</div>
+          <div class="kpi-val green-text">${esc(vr.vip_real || "N/A")}</div>
+          <div class="muted">Năm trước: ${esc(vr.level_old || "-")} · Năm nay: ${esc(vr.level_now || "-")}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Tổng DT tính VIP hiện tại</div>
+          <div class="kpi-val">${fmtNum(vr.total_revenue_now || 0)} đ</div>
+          <div class="muted">Năm trước: ${fmtNum(vr.total_revenue_old || 0)} đ</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Công nợ hiện tại</div>
+          <div class="kpi-val ${r.current_debt_vnd > 0 ? "red-text" : "green-text"}">${fmtNum(r.current_debt_vnd || 0)} đ</div>
+          <div class="muted">Số dư ví: ${fmtNum(r.balance_available || 0)} đ · Hạn nợ: ${r.debit_grace_days || 5} ngày</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Số đơn bị nợ quá hạn</div>
+          <div class="kpi-val ${r.overdue_debt_count > 0 ? "red-text" : "green-text"}">${fmtNum(r.overdue_debt_count || 0)} đơn</div>
+          <div class="muted">Trên tổng ${fmtNum(r.debt_orders_count || 0)} đơn còn dư nợ${r.debt_scan_truncated ? " (quét 40 đơn gần nhất)" : ""}</div>
+        </div>
+      </div>`;
+
+    const debtRows = (r.debt_orders || [])
+      .map(
+        (d) => `
+      <tr>
+        <td><a href="${esc(d.cms_link)}" target="_blank">${esc(d.order_code)}</a></td>
+        <td>${esc(d.status_name)}</td>
+        <td>${esc(d.order_date)}</td>
+        <td class="num">${fmtNum(d.total_money)}</td>
+        <td class="num">${fmtNum(d.pay_money)}</td>
+        <td class="num red-text"><strong>${fmtNum(d.remain)}</strong></td>
+        <td>${d.is_overdue_debt ? `<span class="badge badge-write">Quá hạn ${d.overdue_days}d</span>` : `<span class="badge badge-dry">Trong hạn</span>`}</td>
+      </tr>`
+      )
+      .join("");
+
+    showResultPanel(
+      job.title,
+      `Khách hàng ${r.customer_code} (${r.full_name || "-"}) · Sale: ${r.sale || "-"}`,
+      `${kpis}
+      <div id="c360-chart-host">${renderCustomer12mChart(state.c360Metric || "volume_m3")}</div>
+      <h4>Chi tiết các đơn còn công nợ (${(r.debt_orders || []).length} đơn)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>Mã đơn</th><th>Trạng thái</th><th>Đặt xong</th><th class="num">Tổng bảng phí</th><th class="num">Đã trả</th><th class="num">Còn nợ</th><th>Tình trạng nợ</th></tr></thead><tbody>${debtRows || "<tr><td colspan='7' class='muted'>Không có đơn nào còn dư nợ.</td></tr>"}</tbody></table>
+      </div>`,
+      { summaryText: job.summary }
+    );
+  }
+}
+
+/* ---------------- 2-STEP WRITE ACTIONS ---------------- */
+async function runWriteDryRun(actionId) {
+  let payload = { mode: "dry_run" };
+  if (actionId === "sync-onedrive-done") {
+    payload.lookback_months = Number(document.getElementById("in-done-months").value || 2);
+    payload.send_telegram = document.getElementById("in-done-tg").checked;
+  } else if (actionId === "clean-status9-eta") {
+    payload.send_telegram = document.getElementById("in-tt9-tg").checked;
+  } else if (actionId === "upgrade-vip-plus1") {
+    payload.csv_file = document.getElementById("in-vip-csv").value;
+    payload.target_month = document.getElementById("in-vip-month").value.trim();
+    if (!payload.csv_file || !payload.target_month) {
+      return toast("Vui lòng chọn file CSV và nhập Tháng hiệu lực (vd: 01/2027).", "err");
+    }
+  }
+
+  toast("Đang chạy Dry-Run (chỉ đọc, chưa ghi lên CMS)...");
+  try {
+    const res = await apiFetch(`/api/actions/${actionId}`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+
+    state.pendingConfirm = { actionId, confirmToken: res.confirm_token };
+    document.getElementById("confirm-write-title").textContent = `Xác nhận 2 bước: ${res.job.title}`;
+
+    if (res.async) {
+      document.getElementById("confirm-write-body").innerHTML = `
+        <p>Đã gửi yêu cầu <strong>Dry-Run VIP+1</strong> sang Antigravity (Job <code>${esc(res.job.job_id)}</code>).</p>
+        <p class="muted">Sau khi kiểm tra file Dry-Run xuất ra trong Kho File Báo Cáo xong, bạn có thể bấm nút <strong>Xác nhận GHI THẬT</strong> bên dưới (hiệu lực 30 phút).</p>`;
+    } else {
+      const r = res.result || {};
+      const s = r.summary || {};
+      const detailHtml = `
+        <div class="kpi-row">
+          ${Object.entries(s).map(([k, v]) => `<div class="kpi-box"><div class="kpi-lbl">${esc(k)}</div><div class="kpi-val">${fmtNum(v)}</div></div>`).join("")}
+        </div>
+        <p><strong>Tóm tắt:</strong> ${esc(res.job.summary)}</p>
+        <pre style="max-height:260px;overflow:auto;background:#f8fafc;padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">${esc(JSON.stringify(r, null, 2).slice(0, 6000))}</pre>`;
+      document.getElementById("confirm-write-body").innerHTML = detailHtml;
+    }
+
+    openModal("modal-confirm-write");
+    loadJobs();
+  } catch (err) {
+    toast("Dry-Run lỗi: " + err.message, "err");
+    loadJobs();
+  }
+}
+
+document.getElementById("btn-confirm-execute").addEventListener("click", async () => {
+  if (!state.pendingConfirm) return;
+  const { actionId, confirmToken } = state.pendingConfirm;
+  try {
+    const res = await apiFetch(`/api/actions/${actionId}`, {
+      method: "POST",
+      body: JSON.stringify({ mode: "execute", confirm_token: confirmToken }),
+    });
+    state.pendingConfirm = null;
+    closeModal("modal-confirm-write");
+    toast(`Đã kích hoạt GHI THẬT qua Antigravity (Job ${res.job.job_id})`, "ok");
+    loadHealth();
+    loadJobs();
+  } catch (err) {
+    toast("Không thể thực thi: " + err.message, "err");
+  }
+});
+
+/* ---------------- AUTOMATION CONTROL TOWER ---------------- */
+async function loadAutomations() {
+  if (!isConnectedMode() && state.previewData) {
+    state.automations = state.previewData.automations;
+    const scs = state.automations.sidecars || [];
+    document.getElementById("cnt-all").textContent = scs.length;
+    document.getElementById("cnt-cms").textContent = scs.filter((s) => s.group === "cms_business").length;
+    document.getElementById("cnt-brand").textContent = scs.filter((s) => s.group === "branding_content").length;
+    document.getElementById("cnt-ops").textContent = scs.filter((s) => s.group === "ops_reminders").length;
+    document.getElementById("cnt-win").textContent = (state.automations.windows_tasks || []).length;
+    renderAutomations();
+    return;
+  }
+  try {
+    const data = await apiFetch("/api/automations");
+    state.automations = data;
+    const scs = data.sidecars || [];
+    document.getElementById("cnt-all").textContent = scs.length;
+    document.getElementById("cnt-cms").textContent = scs.filter((s) => s.group === "cms_business").length;
+    document.getElementById("cnt-brand").textContent = scs.filter((s) => s.group === "branding_content").length;
+    document.getElementById("cnt-ops").textContent = scs.filter((s) => s.group === "ops_reminders").length;
+    document.getElementById("cnt-win").textContent = (data.windows_tasks || []).length;
+    renderAutomations();
+  } catch (err) {
+    toast("Lỗi tải Automation: " + err.message, "err");
+  }
+}
+
+document.getElementById("auto-tabs").addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".tab");
+  if (!btn) return;
+  document.querySelectorAll("#auto-tabs .tab").forEach((t) => t.classList.remove("active"));
+  btn.classList.add("active");
+  state.activeTab = btn.dataset.group;
+  renderAutomations();
+});
+
+function renderAutomations() {
+  const scWrap = document.getElementById("sidecars-container");
+  const winWrap = document.getElementById("wintasks-container");
+
+  if (state.activeTab === "wintasks") {
+    scWrap.classList.add("hidden");
+    winWrap.classList.remove("hidden");
+    const rows = (state.automations.windows_tasks || [])
+      .map((w) => {
+        const badge =
+          w.ui_state === "ok"
+            ? `<span class="badge badge-read">OK (0)</span>`
+            : w.ui_state === "running"
+            ? `<span class="badge badge-running">Đang chạy</span>`
+            : `<span class="badge badge-write">Lỗi (${esc(w.last_result)})</span>`;
+        return `
+        <tr>
+          <td>${badge}</td>
+          <td><strong>${esc(w.short_name)}</strong><div class="muted">${esc(w.comment)}</div></td>
+          <td>${esc(w.schedule)}</td>
+          <td>${esc(w.last_run)}</td>
+          <td>${esc(w.next_run)}</td>
+          <td><code>${esc(w.last_result)}</code></td>
+          <td><button class="btn btn-ghost btn-sm" onclick="runWinTask('${esc(w.task_name)}')">▶ Chạy ngay</button></td>
+        </tr>`;
+      })
+      .join("");
+    document.getElementById("wintasks-tbody").innerHTML = rows || "<tr><td colspan='7'>Không có Windows Task nào.</td></tr>";
+    return;
+  }
+
+  winWrap.classList.add("hidden");
+  scWrap.classList.remove("hidden");
+
+  const list = (state.automations.sidecars || []).filter(
+    (s) => state.activeTab === "all" || s.group === state.activeTab
+  );
+  scWrap.innerHTML = list
+    .map((s) => {
+      const stBadge =
+        s.ui_state === "running"
+          ? `<span class="badge badge-running">🟡 Đang chạy</span>`
+          : s.ui_state === "ok"
+          ? `<span class="badge badge-read">🟢 Hoàn thành</span>`
+          : s.ui_state === "warning"
+          ? `<span class="badge badge-dry">⚠️ Cảnh báo</span>`
+          : `<span class="badge">⚪ Chờ lịch</span>`;
+      return `
+      <div class="auto-card state-${esc(s.ui_state)}">
+        <div class="auto-card-head">
+          <div>
+            <div class="auto-title">${esc(s.display_name)}</div>
+            <div class="muted">${esc(s.group_label)} · <code>${esc(s.id)}</code></div>
+          </div>
+          ${stBadge}
+        </div>
+        <div class="auto-meta">
+          <span>🕒 ${esc(s.cron_human || s.cron_raw || "Chưa rõ lịch")}</span>
+          <span>📌 Chạy cuối: <strong>${esc(s.latest_time_vn || "Chưa có dữ liệu")}</strong></span>
+        </div>
+        <div class="auto-preview">${esc(s.latest_preview || s.description || "Chưa có log kết quả trong DB.")}</div>
+        <div class="auto-foot">
+          <button class="btn btn-ghost btn-sm" ${s.latest_cid ? "" : "disabled"} onclick="viewConversation('${esc(s.latest_cid)}')">📄 Xem kết quả</button>
+          <button class="btn btn-primary btn-sm" onclick="runSidecarNow('${esc(s.id)}')">▶ Chạy ngay</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+async function runSidecarNow(name) {
+  try {
+    const res = await apiFetch(`/api/automations/sidecar/${encodeURIComponent(name)}/run`, { method: "POST" });
+    toast(`Đã kích hoạt Automation '${name}' (Job ${res.job.job_id})`, "ok");
+    loadJobs();
+  } catch (err) {
+    toast("Không chạy được Automation: " + err.message, "err");
+  }
+}
+
+async function runWinTask(taskName) {
+  try {
+    await apiFetch("/api/automations/wintask/run", {
+      method: "POST",
+      body: JSON.stringify({ task_name: taskName }),
+    });
+    toast(`Đã kích hoạt Windows Task ${taskName}`, "ok");
+    loadJobs();
+    setTimeout(loadAutomations, 2000);
+  } catch (err) {
+    toast("Lỗi chạy Windows Task: " + err.message, "err");
+  }
+}
+
+/* ---------------- REPORT MODAL (FINAL VS FULL + MENTIONED FILES) ---------------- */
+function switchReportView(view) {
+  state.reportView = view;
+  document.querySelectorAll("#report-mode-tabs .tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+  renderReportModalBody();
+}
+
+function renderReportModalBody() {
+  const data = state.reportModalData;
+  if (!data) return;
+  const md =
+    state.reportView === "final"
+      ? data.final_report_markdown || data.agent_markdown || ""
+      : data.agent_markdown || data.final_report_markdown || "";
+  document.getElementById("report-modal-body").innerHTML = renderMarkdown(md);
+}
+
+async function viewConversation(cid, silentRefresh = false) {
+  if (!cid) return;
+  if (!isConnectedMode() && state.previewData) {
+    const demo = state.previewData.demo_conversations?.[cid] || state.previewData.demo_conversations?.["demo-w49"];
+    if (!demo) return toast("Bản Netlify Preview chỉ có dữ liệu mẫu cho W49.", "err");
+    state.reportModalData = demo;
+    document.getElementById("report-modal-title").textContent = demo.title;
+    document.getElementById("report-modal-meta").textContent = `Preview · ${demo.last_modified_vn}`;
+    document.getElementById("report-files-bar").classList.add("hidden");
+    openModal("modal-report");
+    renderReportModalBody();
+    return;
+  }
+  if (!silentRefresh) {
+    state.reportView = "final";
+    document.getElementById("report-modal-title").textContent = "Đang tải kết quả...";
+    document.getElementById("report-modal-meta").textContent = cid;
+    document.getElementById("report-files-bar").classList.add("hidden");
+    document.getElementById("report-modal-body").innerHTML = "<p>Đang đọc từ Antigravity DB...</p>";
+    document.querySelectorAll("#report-mode-tabs .tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.view === "final");
+    });
+    openModal("modal-report");
+  }
+  try {
+    const data = await apiFetch(`/api/conversations/${encodeURIComponent(cid)}`);
+    state.reportModalData = data;
+    document.getElementById("report-modal-title").textContent = data.title || cid;
+    const stTag = data.status === "CASCADE_RUN_STATUS_RUNNING" ? "🟡 Đang chạy" : "🟢 Hoàn thành";
+    document.getElementById("report-modal-meta").textContent = `${stTag} · Cập nhật: ${data.last_modified_vn} · Steps: ${data.step_count}`;
+
+    const md = data.final_report_markdown || data.agent_markdown || "";
+    state.lastModalMarkdown = `📊 [${data.title}]\n\n${md.slice(0, 3500)}`;
+
+    const filesBar = document.getElementById("report-files-bar");
+    const mFiles = data.mentioned_files || [];
+    if (mFiles.length > 0) {
+      filesBar.innerHTML = mFiles
+        .slice(0, 4)
+        .map(
+          (f) => `
+          <span class="file-chip" title="${esc(f.full_path)}">
+            📄 ${esc(f.name)}
+            ${IS_LOCAL ? `<button onclick="openReportFile('${esc(f.file_id)}')" title="Mở trên máy">Mở</button>` : ""}
+            <a href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">Tải</a>
+          </span>`
+        )
+        .join("");
+      filesBar.classList.remove("hidden");
+    } else {
+      filesBar.classList.add("hidden");
+    }
+
+    renderReportModalBody();
+  } catch (err) {
+    if (!silentRefresh) {
+      document.getElementById("report-modal-body").innerHTML = `<p class="red-text">${esc(err.message)}</p>`;
+    }
+  }
+}
+
+document.getElementById("btn-modal-telegram").addEventListener("click", async () => {
+  if (!state.lastModalMarkdown) return;
+  try {
+    await apiFetch("/api/telegram/send", {
+      method: "POST",
+      body: JSON.stringify({ text: state.lastModalMarkdown }),
+    });
+    toast("Đã gửi nội dung sang Telegram!", "ok");
+  } catch (err) {
+    toast("Lỗi gửi Telegram: " + err.message, "err");
+  }
+});
+
+/* ---------------- AUDIT LOG, REPORTS HUB & DOWNLOADS ---------------- */
+async function loadJobs() {
+  const mode = document.getElementById("jobs-filter").value;
+  try {
+    const res = await apiFetch(`/api/jobs?mode=${encodeURIComponent(mode)}`);
+    const rows = (res.jobs || [])
+      .map((j) => {
+        const mBadge =
+          j.mode === "WRITE"
+            ? `<span class="badge badge-write">GHI</span>`
+            : j.mode === "DRY_RUN"
+            ? `<span class="badge badge-dry">DRY-RUN</span>`
+            : `<span class="badge badge-read">ĐỌC</span>`;
+        const sBadge =
+          j.status === "RUNNING"
+            ? `<span class="badge badge-running">Đang chạy</span>`
+            : j.status === "DONE"
+            ? `<span class="badge badge-read">Xong</span>`
+            : `<span class="badge badge-write">Lỗi</span>`;
+        const cidBtn = j.conversation_id
+          ? `<button class="btn btn-ghost btn-sm" onclick="viewConversation('${esc(j.conversation_id)}')">Xem log</button>`
+          : "";
+        const fileBtn =
+          j.files && j.files[0]
+            ? `<a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(j.files[0])}`))}" target="_blank">CSV</a>`
+            : "";
+        return `
+        <tr>
+          <td>${esc(j.created_at)}</td>
+          <td>${mBadge}</td>
+          <td><strong>${esc(j.title)}</strong><div class="muted">${esc(j.summary || j.error || "")}</div></td>
+          <td>${sBadge}</td>
+          <td class="row-gap">${cidBtn}${fileBtn}</td>
+        </tr>`;
+      })
+      .join("");
+    document.getElementById("jobs-tbody").innerHTML =
+      rows || "<tr><td colspan='5' class='muted'>Chưa có lệnh nào được chạy từ Web.</td></tr>";
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function debounceLoadReports() {
+  clearTimeout(state.reportDebounce);
+  state.reportDebounce = setTimeout(loadReports, 220);
+}
+
+async function loadReports() {
+  const cat = document.getElementById("reports-cat")?.value || "all";
+  const q = document.getElementById("reports-search")?.value?.trim() || "";
+  if (!isConnectedMode() && state.previewData) {
+    let files = state.previewData.reports || [];
+    if (cat !== "all") files = files.filter((x) => x.category === cat);
+    if (q) files = files.filter((x) => x.name.toLowerCase().includes(q.toLowerCase()) || x.source_label.toLowerCase().includes(q.toLowerCase()));
+    document.getElementById("reports-tbody").innerHTML = files
+      .map(
+        (f) => `<tr><td><strong>${esc(f.name)}</strong><div class="muted">${esc(f.folder_hint)}</div></td><td><span class="badge badge-read">${esc(f.source_label)}</span></td><td>${esc(f.modified_vn)}</td><td><span class="muted">Local only</span></td></tr>`
+      )
+      .join("");
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/reports?category=${encodeURIComponent(cat)}&q=${encodeURIComponent(q)}`);
+    const files = res.files || [];
+    const rows = files
+      .map((f) => {
+        const catBadge =
+          f.category === "cms_business"
+            ? `<span class="badge badge-read">${esc(f.source_label)}</span>`
+            : f.category === "ops_reminders"
+            ? `<span class="badge badge-dry">${esc(f.source_label)}</span>`
+            : `<span class="badge badge-running">${esc(f.source_label)}</span>`;
+        const openBtn = IS_LOCAL
+          ? `<button class="btn btn-ghost btn-sm" onclick="openReportFile('${esc(f.file_id)}')" title="Mở trực tiếp trên máy">📂 Mở</button>`
+          : "";
+        return `
+        <tr>
+          <td>
+            <strong>${esc(f.name)}</strong>
+            <div class="muted">${esc(f.folder_hint)} · ${(f.size_bytes / 1024).toFixed(1)} KB</div>
+          </td>
+          <td>${catBadge}</td>
+          <td>${esc(f.modified_vn)}</td>
+          <td>
+            <div class="row-gap">
+              ${openBtn}
+              <a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">⬇ Tải</a>
+            </div>
+          </td>
+        </tr>`;
+      })
+      .join("");
+    document.getElementById("reports-tbody").innerHTML =
+      rows || "<tr><td colspan='4' class='muted'>Chưa tìm thấy file báo cáo nào khớp bộ lọc.</td></tr>";
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+async function openReportFile(fileId) {
+  try {
+    const res = await apiFetch(`/api/reports/open/${encodeURIComponent(fileId)}`, { method: "POST" });
+    toast(`Đã mở file: ${res.opened}`, "ok");
+  } catch (err) {
+    toast("Không mở được file: " + err.message, "err");
+  }
+}
+
+async function loadDownloads() {
+  try {
+    const res = await apiFetch("/api/downloads");
+    const files = res.files || [];
+    const sel = document.getElementById("in-vip-csv");
+    if (!sel) return;
+    const prev = sel.value;
+    const csvs = files.filter((f) => f.name.toLowerCase().endsWith(".csv"));
+    sel.innerHTML =
+      csvs.map((f) => `<option value="${esc(f.name)}">${esc(f.name)}</option>`).join("") ||
+      `<option value="">(Chưa có file CSV)</option>`;
+    if (prev && csvs.some((f) => f.name === prev)) sel.value = prev;
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+/* ---------------- BRIDGE MODAL & INIT ---------------- */
+function openBridgeModal() {
+  document.getElementById("bridge-url-input").value = getBridgeUrl();
+  document.getElementById("bridge-token-input").value = getBridgeToken();
+  document.getElementById("bridge-status-msg").innerHTML = isBridgeConnected()
+    ? `<span class="green-text">Đang kết nối tới <code>${esc(getBridgeUrl())}</code></span>`
+    : `<span class="muted">Chưa cấu hình Bridge (đang ở chế độ Preview tĩnh).</span>`;
+  openModal("modal-bridge");
+}
+
+async function saveAndConnectBridge() {
+  const bUrl = document.getElementById("bridge-url-input").value.trim().replace(/\/+$/, "");
+  const bTok = document.getElementById("bridge-token-input").value.trim();
+  const msgEl = document.getElementById("bridge-status-msg");
+  if (!bUrl || !bTok) {
+    msgEl.innerHTML = `<span class="red-text">Vui lòng nhập đầy đủ Tunnel URL và Bridge Token.</span>`;
+    return;
+  }
+  msgEl.innerHTML = "Đang kiểm tra kết nối qua Tunnel...";
+  try {
+    const resp = await fetch(`${bUrl}/api/health`, {
+      headers: { "Content-Type": "application/json", "X-Bridge-Token": bTok },
+    });
+    const d = await resp.json().catch(() => ({}));
+    if (!resp.ok || !d.ok) {
+      throw new Error(d.error || `HTTP ${resp.status}`);
+    }
+    localStorage.setItem(BRIDGE_URL_KEY, bUrl);
+    localStorage.setItem(BRIDGE_TOKEN_KEY, bTok);
+    closeModal("modal-bridge");
+    toast("Đã kết nối Bridge về máy công ty thành công!", "ok");
+    await refreshAll();
+    connectRealtimeSSE();
+  } catch (err) {
+    msgEl.innerHTML = `<span class="red-text">Kết nối thất bại: ${esc(err.message)}</span>`;
+  }
+}
+
+async function disconnectBridge() {
+  localStorage.removeItem(BRIDGE_URL_KEY);
+  localStorage.removeItem(BRIDGE_TOKEN_KEY);
+  if (state.eventSource) {
+    try {
+      state.eventSource.close();
+    } catch (_) {}
+    state.eventSource = null;
+  }
+  closeModal("modal-bridge");
+  toast("Đã ngắt kết nối Bridge — chuyển về chế độ Preview.");
+  await refreshAll();
+}
+
+async function refreshAll() {
+  const bridgeBtn = document.getElementById("btn-open-bridge");
+  const banner = document.getElementById("preview-banner");
+  if (!IS_LOCAL && bridgeBtn) bridgeBtn.classList.remove("hidden");
+
+  if (!isConnectedMode()) {
+    banner?.classList.remove("hidden");
+    try {
+      const resp = await fetch("/static/preview_snapshot.json");
+      state.previewData = await resp.json();
+    } catch (_) {}
+    await Promise.all([loadHealth(), loadAutomations(), loadReports()]);
+    document.getElementById("jobs-tbody").innerHTML =
+      "<tr><td colspan='5' class='muted'>Chế độ Netlify Preview không lưu lịch sử lệnh live.</td></tr>";
+    return;
+  }
+
+  banner?.classList.add("hidden");
+  await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads()]);
+}
+
+document.getElementById("btn-refresh-all").addEventListener("click", () => {
+  refreshAll();
+  toast("Đã làm mới dữ liệu");
+});
+
+refreshAll();
+if (isConnectedMode()) {
+  connectRealtimeSSE();
+}

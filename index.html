@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Eureka Command Center — Điều hành CMS & Automation</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- TOP HEALTH BAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo">ERK</div>
+        <div>
+          <div class="brand-title">Eureka Command Center</div>
+          <div class="brand-sub">Điều hành nhanh CMS &amp; Giám sát ngầm qua Antigravity</div>
+        </div>
+      </div>
+
+      <div class="health-strip" id="health-strip">
+        <div class="pill pill-neutral" id="pill-kho" title="Phiên MCP eureka-cms-warehouse (Ghi kho)">
+          <span class="dot"></span> Kho CMS: <strong>Đang kiểm tra...</strong>
+        </div>
+        <div class="pill pill-neutral" id="pill-read" title="Phiên MCP mcp-cms-erk (Đọc/Xuất)">
+          <span class="dot"></span> Đọc/Xuất CMS: <strong>Đang kiểm tra...</strong>
+        </div>
+        <div class="pill pill-neutral" id="pill-agy" title="Antigravity CLI agentapi">
+          <span class="dot"></span> Antigravity: <strong>...</strong>
+        </div>
+        <div class="pill pill-neutral" id="pill-sse" title="Kết nối Realtime SSE với Antigravity">
+          <span class="dot"></span> Realtime: <strong>Đang nối...</strong>
+        </div>
+        <div class="pill pill-neutral" id="pill-alerts" title="Tác vụ đang chạy / cảnh báo">
+          <span id="health-kpi">Đang tải...</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <button class="btn btn-ghost hidden" id="btn-open-bridge" onclick="openBridgeModal()">🔗 Cấu hình Bridge</button>
+        <button class="btn btn-amber" id="btn-open-cookie">🔐 Cập nhật Cookie CMS</button>
+        <button class="btn btn-ghost" id="btn-refresh-all">↻ Làm mới</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="preview-banner" class="preview-banner hidden">
+      <span id="preview-banner-text">🌐 <strong>Đang mở bản Web Preview trên Netlify</strong> (chỉ xem dữ liệu mẫu). Bấm <strong>🔗 Cấu hình Bridge</strong> hoặc mở Magic Link từ máy công ty để điều khiển CMS &amp; Antigravity thật.</span>
+      <button class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="openBridgeModal()">🔗 Kết nối Bridge</button>
+    </div>
+
+    <!-- SECTION 1: QUICK ACTIONS -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>1. Bảng Nút bấm nhanh CMS &amp; Tác vụ hằng ngày</h2>
+          <p class="muted">Tách biệt hoàn toàn lệnh <strong>Chỉ đọc / Ghi chú</strong> và lệnh <strong>Có ghi lên CMS</strong> (bắt buộc Dry-Run xem trước mới được xác nhận chạy thật).</p>
+        </div>
+        <div class="write-lock-badge hidden" id="write-lock-badge">🔒 Đang khóa ghi CMS: Có 1 lệnh ghi đang chạy</div>
+      </div>
+
+      <div class="subhead green-text">🟢 Nhóm Chỉ Đọc, Nhật Ký &amp; Báo Cáo Nhanh (6 nút)</div>
+      <div class="actions-grid">
+        <!-- 1 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-read">CHỈ ĐỌC</span>
+            <span class="engine-tag">API trực tiếp</span>
+          </div>
+          <h3>Quét Shop phát hàng quá hạn Debit</h3>
+          <p>Lọc đơn ở trạng thái <code>7. Shop phát hàng</code> quá N tháng nhưng vẫn phát sinh công nợ đơn + xuất CSV.</p>
+          <div class="card-inputs">
+            <label>Quá số tháng <input type="number" id="in-overdue-months" value="2" min="1" max="24" /></label>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('shop-shipped-overdue')">▶ Quét &amp; Xuất CSV</button>
+        </div>
+
+        <!-- 2 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-read">CHỈ ĐỌC</span>
+            <span class="engine-tag">Antigravity</span>
+          </div>
+          <h3>Customer Awards 2026 (4 hạng mục)</h3>
+          <p>Bảng xếp hạng tổng, Top tuần, Khách hoàn thành nhiệm vụ chặng theo tháng &amp; Đơn hoàn thành đặt từ 01/10/2026.</p>
+          <div class="card-inputs">
+            <label>Hạng mục
+              <select id="in-awards-mode" onchange="onAwardsModeChange()">
+                <option value="ranking">Bảng Xếp Hạng tổng (đặt từ 01/10/2026)</option>
+                <option value="top_week">Top Tuần (tính đơn hoàn thành trong tuần)</option>
+                <option value="milestone">Khách hoàn thành Nhiệm vụ Chặng</option>
+                <option value="month_completed">Số đơn hoàn thành trong tháng (đặt từ 01/10)</option>
+              </select>
+            </label>
+            <div id="aw-box-ranking">
+              <label>Hoàn thành đến ngày <input type="text" id="in-awards-date" placeholder="dd/MM/yyyy" /></label>
+            </div>
+            <div id="aw-box-range" class="two-col hidden" style="display:grid;gap:8px;">
+              <label>Từ ngày <input type="text" id="in-awards-from" placeholder="dd/MM/yyyy" /></label>
+              <label>Đến ngày <input type="text" id="in-awards-to" placeholder="dd/MM/yyyy" /></label>
+            </div>
+            <div id="aw-box-milestone" class="two-col hidden" style="display:grid;gap:8px;">
+              <label>Số đơn tối thiểu <input type="number" id="in-awards-min" value="2" min="1" max="50" /></label>
+              <label>Mô tả chặng <input type="text" id="in-awards-note" placeholder="VD: Chặng T12" /></label>
+            </div>
+            <div id="aw-box-month" class="hidden">
+              <label>Tháng kiểm tra (MM/YYYY) <input type="text" id="in-awards-month" placeholder="12/2026" /></label>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('customer-awards')">▶ Chạy qua Antigravity</button>
+        </div>
+
+        <!-- 3 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-read">CHỈ ĐỌC</span>
+            <span class="engine-tag">API trực tiếp</span>
+          </div>
+          <h3>Hàng nhập kho hôm nay</h3>
+          <p>Thống kê tổng số mã kiện, số kiện, kg, m³ nhập kho trong ngày và tồn kho theo từng trạng thái.</p>
+          <div class="card-inputs">
+            <label>Ngày (trống = hôm nay) <input type="text" id="in-inbound-date" placeholder="dd/MM/yyyy" /></label>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('inbound-today')">▶ Xem thống kê kho</button>
+        </div>
+
+        <!-- 4 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-dry">NHẬT KÝ NGÀY</span>
+            <span class="engine-tag">Antigravity · Daily Notes</span>
+          </div>
+          <h3>📝 Ghi Nhật ký Ngày (Daily Notes)</h3>
+          <p>Điền nhanh câu chuyện thực tế / bài học trong ngày để Antigravity biên tập và lưu chuẩn vào <code>daily_notes.md</code>.</p>
+          <div class="card-inputs">
+            <label>Tiêu đề ngắn <input type="text" id="in-note-title" placeholder="VD: Xử lý ca hàng chậm thông quan..." /></label>
+            <label>Nội dung sự kiện / câu chuyện <textarea id="in-note-content" rows="2" placeholder="Ghi nhanh điều diễn ra hôm nay..."></textarea></label>
+            <label>Bài học / Suy ngẫm (tùy chọn) <input type="text" id="in-note-lesson" placeholder="Bài học quản trị rút ra..." /></label>
+            <label class="checkbox-lbl"><input type="checkbox" id="in-note-agy" checked /> Cho Antigravity biên tập &amp; lưu theo tác vụ</label>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('daily-note')">✨ Lưu Daily Notes</button>
+        </div>
+
+        <!-- 5 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-read">CHỈ ĐỌC</span>
+            <span class="engine-tag">API trực tiếp</span>
+          </div>
+          <h3>Tra cứu 360° Khách hàng</h3>
+          <p>VIP thực tế, Tổng DT tính VIP, Công nợ hiện tại, Số đơn quá hạn, Biểu đồ 12 tháng &amp; Cảnh báo dừng đơn &gt; 2 tháng.</p>
+          <div class="card-inputs">
+            <label>Mã khách hàng <input type="text" id="in-cust-code" placeholder="VD: D689, H768" /></label>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('customer-360')">▶ Tra cứu 360°</button>
+        </div>
+
+        <!-- 6 -->
+        <div class="action-card read-card">
+          <div class="card-top">
+            <span class="badge badge-read">CHỈ ĐỌC</span>
+            <span class="engine-tag">Antigravity</span>
+          </div>
+          <h3>Tổng hợp LN Debit &amp; % Tỷ suất LN/DT</h3>
+          <p>Chỉ tính trên nguồn <strong>Debit chuẩn</strong> (không lấy Dashboard), tính tổng Doanh thu, Lợi nhuận &amp; <code>% Tỷ suất LN/DT</code>.</p>
+          <div class="card-inputs two-col">
+            <label>Năm <input type="number" id="in-ytd-year" value="2026" /></label>
+            <label>Đến tháng <input type="number" id="in-ytd-month" value="12" min="1" max="12" /></label>
+          </div>
+          <button class="btn btn-primary btn-block" onclick="runReadAction('profit-vip-ytd')">▶ Chạy qua Antigravity</button>
+        </div>
+      </div>
+
+      <div class="subhead red-text" style="margin-top: 20px;">🔴 Nhóm Có Ghi / Cập Nhật Lên CMS (Bắt buộc Dry-Run 2 bước)</div>
+      <div class="actions-grid three-col">
+        <!-- 7 -->
+        <div class="action-card write-card">
+          <div class="card-top">
+            <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
+            <span class="engine-tag">Antigravity Kho</span>
+          </div>
+          <h3>Đồng bộ ổ DONE OneDrive → TT 16 &amp; 10</h3>
+          <p>Chuyển đơn ở kho (xe 1 tờ khai) sang <code>16. Đã trả hàng</code>; đơn chưa vào kho sang <code>10. Khách nhận hàng</code>; cảnh báo DEBIT=0đ.</p>
+          <div class="card-inputs two-col">
+            <label>Quét (tháng) <input type="number" id="in-done-months" value="2" min="1" max="12" /></label>
+            <label class="checkbox-lbl"><input type="checkbox" id="in-done-tg" checked /> Gửi Telegram</label>
+          </div>
+          <button class="btn btn-danger-outline btn-block" onclick="runWriteDryRun('sync-onedrive-done')">🔍 1. Xem trước (Dry-Run)</button>
+        </div>
+
+        <!-- 8 -->
+        <div class="action-card write-card">
+          <div class="card-top">
+            <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
+            <span class="engine-tag">Antigravity Kho</span>
+          </div>
+          <h3>Dọn TT 9 (Cửa khẩu nhập) quá ETA → 16</h3>
+          <p>Quét toàn bộ kiện ở trạng thái 9 có ETA trước hôm nay (loại trừ xe ghép nhiều tờ khai), tạo phiếu giao và chuyển sang 16.</p>
+          <div class="card-inputs">
+            <label class="checkbox-lbl"><input type="checkbox" id="in-tt9-tg" /> Gửi thông báo Telegram sau khi chạy</label>
+          </div>
+          <button class="btn btn-danger-outline btn-block" onclick="runWriteDryRun('clean-status9-eta')">🔍 1. Xem trước (Dry-Run)</button>
+        </div>
+
+        <!-- 9 -->
+        <div class="action-card write-card">
+          <div class="card-top">
+            <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
+            <span class="engine-tag">Antigravity VIP</span>
+          </div>
+          <h3>Nâng hạng gói VIP+1 hàng loạt</h3>
+          <p>Quét VIP thực tế của từng KH trong file CSV, lọc gói trùng/bù ngày và tách riêng <code>ELITE → ELITE+</code> nhập tay.</p>
+          <div class="card-inputs two-col">
+            <label>File CSV (Downloads)
+              <select id="in-vip-csv"></select>
+            </label>
+            <label>Tháng (MM/YYYY) <input type="text" id="in-vip-month" placeholder="01/2027" /></label>
+          </div>
+          <button class="btn btn-danger-outline btn-block" onclick="runWriteDryRun('upgrade-vip-plus1')">🔍 1. Chạy Dry-Run VIP+1</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE RESULT PANEL -->
+    <section class="panel hidden" id="result-panel">
+      <div class="panel-head">
+        <div>
+          <h2 id="result-title">Kết quả thực thi</h2>
+          <p class="muted" id="result-subtitle"></p>
+        </div>
+        <div class="result-toolbar">
+          <button class="btn btn-ghost hidden" id="btn-res-telegram">📨 Gửi tóm tắt sang Telegram</button>
+          <a class="btn btn-primary hidden" id="btn-res-csv" href="#" target="_blank">⬇ Tải file CSV</a>
+          <button class="btn btn-ghost" onclick="document.getElementById('result-panel').classList.add('hidden')">✕ Đóng</button>
+        </div>
+      </div>
+      <div id="result-body"></div>
+    </section>
+
+    <!-- SECTION 2: AUTOMATION CONTROL TOWER -->
+    <section class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>2. Trung tâm Theo dõi Automation (16 Antigravity Sidecars + Windows Tasks)</h2>
+          <p class="muted">Theo dõi lịch chạy, trạng thái live, tóm tắt kết quả cuối từ Antigravity và bấm chạy tay ngay bất kỳ lúc nào.</p>
+        </div>
+        <div class="tabs" id="auto-tabs">
+          <button class="tab active" data-group="all">Tất cả (<span id="cnt-all">0</span>)</button>
+          <button class="tab" data-group="cms_business">CMS &amp; Kinh doanh (<span id="cnt-cms">0</span>)</button>
+          <button class="tab" data-group="branding_content">Branding &amp; Content (<span id="cnt-brand">0</span>)</button>
+          <button class="tab" data-group="ops_reminders">Nhắc việc &amp; Vận hành (<span id="cnt-ops">0</span>)</button>
+          <button class="tab" data-group="wintasks">Windows Tasks (<span id="cnt-win">0</span>)</button>
+        </div>
+      </div>
+
+      <div id="sidecars-container" class="auto-grid"></div>
+
+      <div id="wintasks-container" class="hidden">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Trạng thái</th>
+                <th>Tên Task</th>
+                <th>Lịch chạy</th>
+                <th>Lần chạy cuối</th>
+                <th>Lần chạy kế tiếp</th>
+                <th>Mã kết quả</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="wintasks-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: AUDIT LOG & DOWNLOADS -->
+    <section class="split-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>3. Nhật ký Lệnh từ Web (Audit Log)</h2>
+            <p class="muted">Lưu mọi lệnh đã bấm, bao gồm các job đang chạy ngầm qua Antigravity.</p>
+          </div>
+          <select id="jobs-filter" class="select-sm" onchange="loadJobs()">
+            <option value="all">Tất cả lệnh</option>
+            <option value="write_only">Chỉ lệnh GHI CMS</option>
+            <option value="read_only">Chỉ đọc &amp; Dry-Run</option>
+          </select>
+        </div>
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>Loại</th>
+                <th>Tác vụ</th>
+                <th>Trạng thái</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody id="jobs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>4. Kho File Báo Cáo Tổng Hợp (Tất cả Tác vụ)</h2>
+            <p class="muted">Tự động gom file đầu ra từ 16 Sidecars, CMS, Outlook, AI Branding &amp; Radar Xuất khẩu.</p>
+          </div>
+          <div class="row-gap">
+            <select id="reports-cat" class="select-sm" onchange="loadReports()" style="width:auto">
+              <option value="all">Tất cả nhóm</option>
+              <option value="cms_business">CMS &amp; Kinh doanh</option>
+              <option value="branding_content">Branding &amp; Content</option>
+              <option value="ops_reminders">Nhắc việc &amp; Vận hành</option>
+            </select>
+            <input type="text" id="reports-search" placeholder="Tìm file / nguồn..." style="width:155px;padding:5px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:12.5px" oninput="debounceLoadReports()" />
+            <button class="btn btn-ghost btn-sm" onclick="loadReports()">↻</button>
+          </div>
+        </div>
+        <div class="table-wrap max-h">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>File báo cáo</th>
+                <th>Nguồn tác vụ</th>
+                <th>Cập nhật</th>
+                <th>Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="reports-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: COOKIE SYNC -->
+  <div class="modal-backdrop hidden" id="modal-cookie">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>🔐 Cập nhật Cookie Phiên CMS (Đồng bộ cả 2 MCP)</h3>
+        <button class="btn-icon" onclick="closeModal('modal-cookie')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Trang đăng nhập <code>https://cms.erktransport.com/account/logon</code> có reCAPTCHA. Hãy đăng nhập trên trình duyệt của bạn → mở F12 (DevTools) → Network → copy giá trị header <code>Cookie</code> (hoặc <code>.AspNet.ApplicationCookie</code>) rồi dán vào đây. Hệ thống sẽ nạp đồng bộ vào cả <strong>eureka-cms-warehouse</strong> và <strong>mcp-cms-erk</strong>.</p>
+        <textarea id="cookie-input" rows="5" placeholder="Dán chuỗi Cookie CMS tại đây..."></textarea>
+        <div id="cookie-status-msg" class="mt-2"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modal-cookie')">Đóng</button>
+        <button class="btn btn-amber" onclick="submitCookie()">Lưu &amp; Kiểm tra ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CONVERSATION / MARKDOWN REPORT -->
+  <div class="modal-backdrop hidden" id="modal-report">
+    <div class="modal modal-xl">
+      <div class="modal-head">
+        <div>
+          <h3 id="report-modal-title">Chi tiết kết quả Antigravity</h3>
+          <div class="muted" id="report-modal-meta"></div>
+        </div>
+        <div class="row-gap">
+          <button class="btn btn-ghost btn-sm" id="btn-modal-telegram">📨 Gửi sang Telegram</button>
+          <button class="btn-icon" onclick="closeModal('modal-report')">✕</button>
+        </div>
+      </div>
+      <div class="modal-subbar">
+        <div class="tabs" id="report-mode-tabs">
+          <button class="tab active" data-view="final" onclick="switchReportView('final')">📌 Báo cáo chốt (Dễ đọc)</button>
+          <button class="tab" data-view="full" onclick="switchReportView('full')">📜 Toàn bộ quá trình chạy</button>
+        </div>
+        <div id="report-files-bar" class="report-files-bar hidden"></div>
+      </div>
+      <div class="modal-body report-scroll" id="report-modal-body">Đang tải...</div>
+    </div>
+  </div>
+
+  <!-- MODAL: 2-STEP CONFIRM WRITE -->
+  <div class="modal-backdrop hidden" id="modal-confirm-write">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="confirm-write-title">Xác nhận trước khi GHI lên CMS</h3>
+          <div class="muted">Bước 1 (Dry-Run) đã xong. Kiểm tra kỹ số liệu trước khi bấm Ghi thật.</div>
+        </div>
+        <button class="btn-icon" onclick="closeModal('modal-confirm-write')">✕</button>
+      </div>
+      <div class="modal-body report-scroll" id="confirm-write-body"></div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modal-confirm-write')">Hủy bỏ</button>
+        <button class="btn btn-danger" id="btn-confirm-execute">⚡ Xác nhận GHI THẬT qua Antigravity</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: BRIDGE CONFIG -->
+  <div class="modal-backdrop hidden" id="modal-bridge">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>🔗 Kết nối Cloudflare Tunnel về Máy Local</h3>
+        <button class="btn-icon" onclick="closeModal('modal-bridge')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Dán URL Tunnel (<code>https://...trycloudflare.com</code>) và Bridge Token từ file <code>start_command_center_tunnel.bat</code> trên máy tính để điều khiển thật CMS &amp; Antigravity ngay trên <strong>erkcheck.netlify.app</strong>.</p>
+        <div class="card-inputs" style="margin-top:10px">
+          <label>Tunnel URL <input type="text" id="bridge-url-input" placeholder="https://xxxx.trycloudflare.com" /></label>
+          <label>Bridge Token <input type="password" id="bridge-token-input" placeholder="Dán Bridge Token..." /></label>
+        </div>
+        <div id="bridge-status-msg" class="mt-2"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="disconnectBridge()">Ngắt kết nối (Preview)</button>
+        <button class="btn btn-ghost" onclick="closeModal('modal-bridge')">Đóng</button>
+        <button class="btn btn-primary" onclick="saveAndConnectBridge()">Lưu &amp; Kết nối ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
