@@ -65,6 +65,8 @@ const state = {
   previewData: null,
   c360Data: null,
   c360Metric: "volume_m3",
+  qqType: "LCL",
+  lastQuoteCopyText: "",
 };
 
 const VIEWS = ["home", "quantri", "marketing", "kinhdoanh", "branding", "hethong"];
@@ -624,6 +626,123 @@ function onAwardsModeChange() {
   document.getElementById("aw-box-month").classList.toggle("hidden", mode !== "month_completed");
 }
 
+function switchQuickQuoteType(qtype) {
+  const clean = String(qtype || "LCL").toUpperCase() === "FCL" ? "FCL" : "LCL";
+  state.qqType = clean;
+  document.getElementById("qq-lcl-box")?.classList.toggle("hidden", clean !== "LCL");
+  document.getElementById("qq-fcl-box")?.classList.toggle("hidden", clean !== "FCL");
+  document.querySelectorAll("#qq-type-tabs .tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.qtype === clean);
+  });
+}
+
+function addQuickQuoteRow(def = {}) {
+  const tbody = document.getElementById("qq-items-body");
+  if (!tbody) return;
+  const idx = tbody.children.length + 1;
+  const cur = def.currency || "VND";
+  const tr = document.createElement("tr");
+  tr.innerHTML = `
+    <td class="qq-idx">${idx}</td>
+    <td><input type="text" data-qq="name" placeholder="Tên mặt hàng" value="${esc(def.name || "")}" /></td>
+    <td><input type="number" data-qq="qty" value="${def.qty ?? 10}" min="0" step="1" /></td>
+    <td><input type="number" data-qq="value" value="${def.value ?? 50000000}" min="0" step="1000" /></td>
+    <td>
+      <select data-qq="currency">
+        <option value="VND" ${cur === "VND" ? "selected" : ""}>VND</option>
+        <option value="USD" ${cur === "USD" ? "selected" : ""}>USD</option>
+        <option value="RMB" ${cur === "RMB" ? "selected" : ""}>RMB</option>
+      </select>
+    </td>
+    <td><input type="number" data-qq="tax_nk_pct" value="${def.tax_nk_pct ?? 0}" min="0" step="0.5" /></td>
+    <td><input type="number" data-qq="tax_other_pct" value="${def.tax_other_pct ?? 0}" min="0" step="0.5" /></td>
+    <td><input type="number" data-qq="vat_pct" value="${def.vat_pct ?? 8}" min="0" step="0.5" /></td>
+    <td><button type="button" class="btn btn-ghost btn-sm" onclick="removeQuickQuoteRow(this)">Xóa</button></td>`;
+  tbody.appendChild(tr);
+}
+
+function removeQuickQuoteRow(btn) {
+  const tbody = document.getElementById("qq-items-body");
+  if (!tbody) return;
+  if (tbody.children.length <= 1) {
+    toast("Cần tối thiểu 1 mặt hàng.", "err");
+    return;
+  }
+  btn.closest("tr")?.remove();
+  Array.from(tbody.children).forEach((row, i) => {
+    const cell = row.querySelector(".qq-idx");
+    if (cell) cell.textContent = String(i + 1);
+  });
+}
+
+function readQuickQuoteItems() {
+  const tbody = document.getElementById("qq-items-body");
+  if (!tbody) return [];
+  return Array.from(tbody.querySelectorAll("tr")).map((tr) => ({
+    name: tr.querySelector('[data-qq="name"]')?.value?.trim() || "Mặt hàng",
+    qty: Number(tr.querySelector('[data-qq="qty"]')?.value || 1),
+    value: Number(tr.querySelector('[data-qq="value"]')?.value || 0),
+    currency: tr.querySelector('[data-qq="currency"]')?.value || "VND",
+    tax_nk_pct: Number(tr.querySelector('[data-qq="tax_nk_pct"]')?.value || 0),
+    tax_other_pct: Number(tr.querySelector('[data-qq="tax_other_pct"]')?.value || 0),
+    vat_pct: Number(tr.querySelector('[data-qq="vat_pct"]')?.value || 8),
+  }));
+}
+
+function onXnkModeChange() {
+  const mode = document.getElementById("in-xnk-mode")?.value || "local";
+  document.getElementById("xnk-local-box")?.classList.toggle("hidden", mode !== "local");
+  document.getElementById("xnk-nlm-box")?.classList.toggle("hidden", mode !== "notebooklm");
+}
+
+function copyQuickQuoteText() {
+  if (!state.lastQuoteCopyText) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(state.lastQuoteCopyText).then(
+      () => toast("Đã copy báo giá vào clipboard!", "ok"),
+      () => toast("Không thể tự copy — vui lòng bôi đen nội dung bên dưới.", "err")
+    );
+  } else {
+    toast("Trình duyệt không hỗ trợ copy tự động.", "err");
+  }
+}
+
+async function loadIntegrationsStatus(force = false) {
+  const outBadge = document.getElementById("kd-outlook-badge");
+  const nlmBadge = document.getElementById("kd-nlm-badge");
+  const connOut = document.getElementById("conn-outlook-text");
+  const connNlm = document.getElementById("conn-nlm-text");
+  if (!isConnectedMode()) {
+    if (outBadge) outBadge.textContent = "Cần Bridge Local";
+    if (nlmBadge) nlmBadge.textContent = "Cần Bridge Local";
+    if (connOut) connOut.innerHTML = "<span class='muted'>Chưa kết nối Bridge</span>";
+    if (connNlm) connNlm.innerHTML = "<span class='muted'>Chưa kết nối Bridge</span>";
+    return;
+  }
+  try {
+    const res = await apiFetch(`/api/integrations/status${force ? "?force=1" : ""}`);
+    const o = res.outlook || {};
+    const n = res.notebooklm || {};
+    const oTxt = o.ok ? `Outlook sẵn sàng (${fmtNum(o.total_items)} mail)` : `Outlook chưa sẵn sàng`;
+    const nTxt = n.ok ? "NotebookLM sẵn sàng" : "NotebookLM hết phiên (đang dùng Kho nội bộ)";
+    if (outBadge) outBadge.textContent = oTxt;
+    if (nlmBadge) nlmBadge.textContent = nTxt;
+    if (connOut) {
+      connOut.innerHTML = o.ok
+        ? `<span class="green-text"><strong>Sẵn sàng</strong> · ${esc(o.account || "")} (${fmtNum(o.total_items)} mail, mới nhất ${esc(o.newest_received || "-")})</span>`
+        : `<span class="red-text"><strong>Chưa kết nối</strong> · ${esc(o.error || o.status || "Kiểm tra Outlook Classic trên máy")}</span>`;
+    }
+    if (connNlm) {
+      connNlm.innerHTML = n.ok
+        ? `<span class="green-text"><strong>Sẵn sàng</strong> · ${esc(n.message || "")}</span>`
+        : `<span class="amber-text"><strong>Cần làm mới phiên Google</strong> · ${esc(n.message || "Chạy nlm login")}</span>`;
+    }
+    if (force) toast("Đã cập nhật trạng thái Outlook & NotebookLM.", "ok");
+  } catch (err) {
+    if (force) toast("Kiểm tra kết nối thất bại: " + err.message, "err");
+  }
+}
+
 function renderCustomer12mChart(metric = "volume_m3") {
   state.c360Metric = metric;
   const r = state.c360Data;
@@ -862,6 +981,65 @@ async function runReadAction(actionId) {
       force_refresh: Boolean(document.getElementById("in-ytd-refresh")?.checked),
     };
     showResultPanel("Đang tổng hợp LN Debit & % Tỷ suất LN/DT...", "Đang đọc & khử trùng dữ liệu CMS bằng Python...", "<p>Đang tải các khối dữ liệu từ <code>ExportOrderFinish</code> và <code>Doanh thu tính VIP</code> (không lấy LN Dashboard)...</p>");
+  } else if (actionId === "quick-quote") {
+    const items = readQuickQuoteItems();
+    if (!items.length || items.every((x) => !x.value || x.value <= 0)) {
+      return toast("Vui lòng nhập ít nhất 1 mặt hàng có giá trị > 0.", "err");
+    }
+    payload = {
+      quote_type: state.qqType || "LCL",
+      rate_usd: Number(document.getElementById("qq-rate-usd").value || 26500),
+      rate_rmb: Number(document.getElementById("qq-rate-rmb").value || 3975),
+      kho_tq: document.getElementById("qq-kho-tq").value,
+      kho_vn: document.getElementById("qq-kho-vn").value,
+      vip_level: document.getElementById("qq-vip").value,
+      kg: Number(document.getElementById("qq-kg").value || 0),
+      cbm: Number(document.getElementById("qq-cbm").value || 0),
+      supplier_payment: Number(document.getElementById("qq-supplier-pay").value || 0),
+      phi_vc_tq: Number(document.getElementById("qq-phi-vc-tq").value || 0),
+      phi_khac_tq: Number(document.getElementById("qq-phi-khac-tq").value || 0),
+      phi_khac_vn: Number(document.getElementById("qq-phi-khac-vn").value || 0),
+      chiet_khau: Number(document.getElementById("qq-chiet-khau").value || 0),
+      fcl_phi_nd_tq: Number(document.getElementById("qq-fcl-nd-tq").value || 0),
+      fcl_phi_nd_vn: Number(document.getElementById("qq-fcl-nd-vn").value || 0),
+      fcl_phi_ut: Number(document.getElementById("qq-fcl-ut").value || 0),
+      fcl_phi_qt: Number(document.getElementById("qq-fcl-qt").value || 0),
+      fcl_phi_vc_vn: Number(document.getElementById("qq-fcl-vc-vn").value || 0),
+      items,
+    };
+    showResultPanel(`Đang tính Báo giá nhanh (${payload.quote_type})...`, "", "<p>Đang áp dụng bảng giá & công thức Phòng Kinh doanh bằng Python...</p>");
+  } else if (actionId === "outlook-leads") {
+    payload = {
+      account: document.getElementById("in-outlook-account").value.trim() || "thuyn@erktransport.com",
+      mode: document.getElementById("in-outlook-mode").value,
+      days: Number(document.getElementById("in-outlook-days").value || 7),
+      merge_excel: Boolean(document.getElementById("in-outlook-merge")?.checked),
+    };
+    showResultPanel("Đang quét Outlook Classic...", "Đang đọc Inbox qua Python COM MAPI (không làm đổi trạng thái Đã đọc)...", "<p>Vui lòng đợi trong giây lát...</p>");
+  } else if (actionId === "xnk-lookup") {
+    const mode = document.getElementById("in-xnk-mode").value;
+    const query = document.getElementById("in-xnk-query").value.trim();
+    const question = document.getElementById("in-xnk-question").value.trim();
+    if (mode === "local" && !query) return toast("Vui lòng nhập Tên hàng hóa hoặc Mã HS.", "err");
+    if (mode === "notebooklm" && !question) return toast("Vui lòng nhập câu hỏi cần tra cứu NotebookLM.", "err");
+    payload = {
+      mode,
+      query,
+      scope: document.getElementById("in-xnk-scope").value,
+      notebook_key: document.getElementById("in-xnk-notebook").value,
+      question,
+    };
+    showResultPanel(
+      mode === "notebooklm" ? "Đang hỏi NotebookLM..." : "Đang tra cứu Kho Chính sách XNK...",
+      "Đang xử lý bằng Python...",
+      "<p>Đang đối chiếu biểu thuế VN 2026, QCVN rủi ro và quy định xuất khẩu Trung Quốc...</p>"
+    );
+  } else if (actionId === "pre-doc-check") {
+    payload = {
+      scope: document.getElementById("in-predoc-scope").value,
+      include_has_car_no_file: Boolean(document.getElementById("in-predoc-inc-car")?.checked),
+    };
+    showResultPanel("Đang quét Pre-Doc Check trên CMS...", "Đang đối chiếu đơn đã chốt thông tin chưa vào tờ khai/lô/xe...", "<p>Đang gọi CMS API và tải danh mục từng mục hàng cho Phòng Doc...</p>");
   }
 
   try {
@@ -1242,6 +1420,205 @@ function renderDirectActionResult(actionId, r, job) {
       <h4>Bảng Xếp Hạng chi tiết (hiển thị tối đa 50/${fmtNum(r.total_customers)} KH — tải CSV để xem đủ)</h4>
       <div class="table-wrap max-h">
         <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th class="num">Tổng đơn</th><th class="num">Kg</th><th class="num">m³</th><th class="num">Phí DV VIP</th><th>Quà Tạm Tính</th></tr></thead><tbody>${lbRows}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  // PHASE 2 RENDERERS (Kinh doanh)
+  if (actionId === "quick-quote") {
+    state.lastQuoteCopyText = r.copy_text || "";
+    const isLcl = r.quote_type === "LCL";
+    const kpis = isLcl
+      ? `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Tuyến &amp; VIP (${esc(r.win_scheme)})</div><div class="kpi-val">${esc(r.route)} · ${esc(r.vip_level)}</div><div class="muted">${fmtNum(r.kg)} kg · ${r.cbm} m³ (K=${r.k_applied})</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Cước VC TQ-VN (${esc(r.win_unit)})</div><div class="kpi-val">${fmtNum(r.cuoc_vc_vnd)} đ</div><div class="muted">VIP ${fmtNum(r.cost_vip_vnd)} đ vs LH ${fmtNum(r.cost_lh_vnd)} đ</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Ủy thác / Rủi ro / Thuế</div><div class="kpi-val">${fmtNum(r.phi_ut_vnd + r.phi_rr_vnd + r.total_taxes_vnd)} đ</div><div class="muted">UT ${fmtNum(r.phi_ut_vnd)} · RR ${fmtNum(r.phi_rr_vnd)} · Thuế ${fmtNum(r.total_taxes_vnd)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Giá trị xuất HĐ (đã VAT)</div><div class="kpi-val green-text">${fmtNum(r.total_invoice_vnd)} đ</div><div class="muted">Lãi dự kiến: ${fmtNum(r.expected_profit_vnd)} đ (${r.profit_margin_pct}%)</div></div>
+      </div>`
+      : `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Loại báo giá</div><div class="kpi-val">FCL (${fmtNum(r.item_count)} mục)</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Trị giá hàng hóa</div><div class="kpi-val">${fmtNum(r.total_value_vnd)} đ</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng phí DV + Thuế</div><div class="kpi-val">${fmtNum((r.selling_price_vnd || 0) + (r.total_taxes_vnd || 0))} đ</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Giá trị xuất HĐ (đã VAT)</div><div class="kpi-val green-text">${fmtNum(r.total_invoice_vnd)} đ</div></div>
+      </div>`;
+
+    const tblRows = (r.rows || [])
+      .map((x) =>
+        isLcl
+          ? `<tr><td>${x.index}</td><td><strong>${esc(x.name)}</strong></td><td class="num">${fmtNum(x.qty)}</td><td class="num">${fmtNum(x.c1_value_vnd)}</td><td class="num">${fmtNum(x.c2_freight_vnd)}</td><td class="num">${fmtNum(x.c3_trust_vnd)}</td><td class="num">${fmtNum(x.c9_cif_dap_vnd)}</td><td class="num">${fmtNum(x.c13_direct_tax_vnd)}</td><td class="num">${fmtNum(x.c14_vat_vnd)}</td><td class="num"><strong>${fmtNum(x.c16_invoice_vnd)}</strong></td><td class="num">${x.unit_dap_usd} USD</td></tr>`
+          : `<tr><td>${x.index}</td><td><strong>${esc(x.name)}</strong></td><td class="num">${fmtNum(x.qty)}</td><td class="num">${fmtNum(x.c1_value_vnd)}</td><td class="num">${fmtNum(x.c7_exw_vnd)}</td><td class="num">${fmtNum(x.c8_cif_vnd)}</td><td class="num">${fmtNum(x.c12_direct_tax_vnd)}</td><td class="num">${fmtNum(x.c13_vat_vnd)}</td><td class="num"><strong>${fmtNum(x.c15_invoice_vnd)}</strong></td><td class="num">${x.unit_exw_usd} USD</td></tr>`
+      )
+      .join("");
+    const thead = isLcl
+      ? `<tr><th>#</th><th>Mặt hàng</th><th class="num">SL</th><th class="num">Giá trị hàng</th><th class="num">Cước VC</th><th class="num">Ủy thác</th><th class="num">Giá CIF/DAP</th><th class="num">Thuế NK/Khác</th><th class="num">Thuế VAT</th><th class="num">Xuất HĐ</th><th class="num">Đơn giá DAP</th></tr>`
+      : `<tr><th>#</th><th>Mặt hàng</th><th class="num">SL</th><th class="num">Giá trị hàng</th><th class="num">Giá EXW</th><th class="num">Giá CIF</th><th class="num">Thuế NK/Khác</th><th class="num">Thuế VAT</th><th class="num">Xuất HĐ</th><th class="num">Đơn giá EXW</th></tr>`;
+
+    const cashflowHtml = isLcl
+      ? `<p class="muted" style="margin:6px 0"><strong>Dòng tiền 3 bước:</strong> Thanh toán NCC (Khoản 1): <strong>${fmtNum(r.payment_1_supplier_vnd)} đ</strong> · Thanh toán Hóa đơn hàng về (Khoản 2): <strong>${fmtNum(r.payment_2_invoice_vnd)} đ</strong> · Cấn trừ cước còn lại (Khoản 3): <strong>${fmtNum(r.balance_payment_3_vnd)} đ</strong></p>`
+      : "";
+
+    const bodyHtml = `
+      ${kpis}${cashflowHtml}
+      <div class="table-wrap max-h"><table class="data-table"><thead>${thead}</thead><tbody>${tblRows}</tbody></table></div>
+      <div class="kd-toolbar-row" style="margin-top:12px">
+        <h4 style="margin:0">Văn bản báo giá gửi khách</h4>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="copyQuickQuoteText()">Copy báo giá</button>
+      </div>
+      <div class="copy-quote-box">${esc(r.copy_text || "")}</div>`;
+    showResultPanel(job.title, r.summary || job.summary, bodyHtml, { summaryText: r.copy_text || r.summary, csvFile: r.csv_file });
+    return;
+  }
+
+  if (actionId === "outlook-leads") {
+    const meta = r.metadata || {};
+    const warnHtml = r.excel_locked_warning ? `<div class="alert-banner alert-warning">${esc(r.excel_locked_warning)}</div>` : "";
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Tổng email trong phạm vi</div><div class="kpi-val">${fmtNum(meta.total_24h || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Bỏ qua hội thoại / đơn lẻ</div><div class="kpi-val">${fmtNum(meta.multi_turn_excluded_count || 0)} / ${fmtNum(meta.single_excluded_count || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Email tiềm năng</div><div class="kpi-val green-text">${fmtNum(r.total_leads || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">File Excel 2 sheet</div><div class="kpi-val" style="font-size:14px">${esc(r.xlsx_file || "-")}</div></div>
+      </div>`;
+    const catRows = Object.entries(r.category_counts || {})
+      .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num"><strong>${fmtNum(v)}</strong></td></tr>`)
+      .join("");
+    const leadRows = (r.leads || [])
+      .map(
+        (x, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><span class="badge ${x.priority === "Cao" ? "badge-write" : "badge-dry"}">${esc(x.priority)}</span></td>
+        <td>${esc(x.category)}</td>
+        <td>${esc(x.received_time)}</td>
+        <td><strong>${esc(x.sender_name)}</strong><br/><span class="muted">${esc(x.sender_email)}</span></td>
+        <td><strong>${esc(x.subject)}</strong><br/><span class="muted">${esc(x.summary)}</span></td>
+        <td>${esc(x.action)}</td>
+      </tr>`
+      )
+      .join("");
+    const xlsxLink = r.xlsx_file
+      ? `<p style="margin:6px 0 12px"><a class="btn btn-ghost btn-sm" href="${esc(apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(r.xlsx_file)}`)))}" target="_blank">Tải báo cáo Excel (.xlsx 2 sheet)</a></p>`
+      : "";
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${warnHtml}${kpis}${xlsxLink}
+      <h4>Phân bổ theo 5 nhóm tiêu chí</h4>
+      <div class="table-wrap" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Nhóm tiêu chí</th><th class="num">Số lượng</th></tr></thead><tbody>${catRows}</tbody></table></div>
+      <h4>Danh sách email tiềm năng (${(r.leads || []).length}/${fmtNum(r.total_leads || 0)})</h4>
+      <div class="table-wrap max-h"><table class="data-table"><thead><tr><th>#</th><th>Ưu tiên</th><th>Nhóm</th><th>Thời gian</th><th>Người gửi</th><th>Tiêu đề &amp; Tóm tắt</th><th>Đề xuất</th></tr></thead><tbody>${leadRows || "<tr><td colspan='7' class='muted'>Không có email tiềm năng mới trong phạm vi này.</td></tr>"}</tbody></table></div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "xnk-lookup") {
+    if (r.mode === "notebooklm") {
+      const kpis = `
+        <div class="kpi-row">
+          <div class="kpi-box"><div class="kpi-lbl">Sổ tay NotebookLM</div><div class="kpi-val" style="font-size:15px">${esc(r.notebook_title)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Số trích dẫn</div><div class="kpi-val">${fmtNum(r.citations_count || 0)}</div></div>
+        </div>`;
+      const ansHtml = `<div class="report-scroll" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:14px">${renderMarkdown(r.answer || "")}</div>`;
+      showResultPanel(job.title, r.question || job.summary, `${kpis}${ansHtml}`, { summaryText: `${r.summary}\n${(r.answer || "").slice(0, 600)}` });
+      return;
+    }
+
+    const c = r.counts || {};
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Biểu thuế VN 2026</div><div class="kpi-val">${fmtNum(c.vn_tariffs || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Rủi ro QCVN / TCVN</div><div class="kpi-val ${c.risk_items > 0 ? "amber-text" : ""}">${fmtNum(c.risk_items || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Hoàn thuế TQ</div><div class="kpi-val">${fmtNum(c.cn_refund || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Lưỡng dụng / GP XK TQ</div><div class="kpi-val ${c.cn_control > 0 ? "red-text" : ""}">${fmtNum(c.cn_control || 0)}</div></div>
+      </div>`;
+
+    const tariffRows = (r.vn_tariffs || [])
+      .map((t) => `<tr><td><code>${esc(t.code_fmt)}</code></td><td>${esc(t.desc_vi)}<br/><span class="muted">${esc(t.desc_en)}</span></td><td>${esc(t.unit)}</td><td class="num">${esc(t.mfn)}</td><td class="num">${esc(t.vat)}</td><td class="num"><strong>${esc(t.acfta)}</strong></td><td>${esc(t.policy)}</td></tr>`)
+      .join("");
+    const riskRows = (r.risk_items || [])
+      .map((x) => `<tr><td><code>${esc(x.hs_code)}</code></td><td>${esc(x.name)}</td><td><strong>${esc(x.qcvn)}</strong></td><td>${esc(x.requirement)}</td></tr>`)
+      .join("");
+    const cnRefRows = (r.cn_refund || [])
+      .map((x) => `<tr><td><code>${esc(x.hs_cn)}</code></td><td>${esc(x.name_zh)}</td><td class="num">${esc(x.vat)}</td><td class="num"><strong>${esc(x.refund)}</strong></td></tr>`)
+      .join("");
+    const cnCtrlRows = [
+      ...(r.cn_dual_use || []).map((x) => `<tr><td><code>${esc(x.hs_cn)}</code></td><td>${esc(x.source)}</td><td><strong>${esc(x.control_code)}</strong></td><td>${esc(x.detail)}</td></tr>`),
+      ...(r.cn_license || []).map((x) => `<tr><td><code>${esc(x.hs_cn)}</code></td><td>Giấy phép XK 2026</td><td>${esc(x.type)}</td><td>${esc(x.name)}</td></tr>`),
+    ].join("");
+    const annRows = (r.announcements || [])
+      .map((a) => `<tr><td><code>${esc(a.code_fmt)}</code></td><td>${esc(a.desc)}</td></tr>`)
+      .join("");
+
+    const sections = [
+      kpis,
+      tariffRows ? `<h4>Biểu thuế XNK Việt Nam 2026</h4><div class="table-wrap max-h" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Mã HS</th><th>Mô tả hàng hóa</th><th>ĐVT</th><th class="num">MFN</th><th class="num">VAT</th><th class="num">Form E</th><th>Chính sách quản lý</th></tr></thead><tbody>${tariffRows}</tbody></table></div>` : "",
+      riskRows ? `<h4>Danh mục hàng hóa rủi ro / Kiểm tra chuyên ngành (QCVN / TCVN)</h4><div class="table-wrap max-h" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Mã HS</th><th>Tên hàng hóa</th><th>QCVN / TCVN</th><th>Yêu cầu quản lý</th></tr></thead><tbody>${riskRows}</tbody></table></div>` : "",
+      cnCtrlRows ? `<h4>Kiểm soát Xuất khẩu Trung Quốc 2026 (Lưỡng dụng / Giấy phép)</h4><div class="table-wrap max-h" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Mã HS TQ</th><th>Danh mục</th><th>Mã kiểm soát / Loại</th><th>Chi tiết</th></tr></thead><tbody>${cnCtrlRows}</tbody></table></div>` : "",
+      cnRefRows ? `<h4>Hoàn thuế Xuất khẩu Trung Quốc</h4><div class="table-wrap max-h" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Mã HS TQ</th><th>Tên tiếng Trung</th><th class="num">VAT XK</th><th class="num">Tỷ lệ hoàn thuế</th></tr></thead><tbody>${cnRefRows}</tbody></table></div>` : "",
+      annRows ? `<h4>Thông báo phân loại Hải quan liên quan</h4><div class="table-wrap max-h"><table class="data-table"><thead><tr><th>Mã HS</th><th>Mô tả thực tế</th></tr></thead><tbody>${annRows}</tbody></table></div>` : "",
+    ].join("");
+
+    showResultPanel(job.title, r.summary || job.summary, sections || "<p class='muted'>Không tìm thấy dữ liệu khớp với từ khóa hoặc mã HS này.</p>", {
+      summaryText: r.summary || job.summary,
+      csvFile: r.csv_file,
+    });
+    return;
+  }
+
+  if (actionId === "pre-doc-check") {
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Đơn đã chốt chưa vào TK/Lô/Xe</div><div class="kpi-val">${fmtNum(r.orders_count || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng số mục hàng cần check</div><div class="kpi-val">${fmtNum(r.items_count || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Mục thiếu Mã HS Doc</div><div class="kpi-val ${r.missing_hs_count > 0 ? "red-text" : "green-text"}">${fmtNum(r.missing_hs_count || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đã xếp xe chưa có TK/Lô</div><div class="kpi-val amber-text">${fmtNum(r.car_no_file_orders_count || 0)} đơn</div></div>
+      </div>`;
+    const ordRows = (r.orders || [])
+      .map(
+        (o, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><a href="${esc(o.cms_link)}" target="_blank"><strong>${esc(o.order_code)}</strong></a></td>
+        <td>${esc(o.status_name)}</td>
+        <td>${esc(o.classification)}</td>
+        <td><code>${esc(o.packages)}</code></td>
+        <td class="num"><strong>${fmtNum(o.total_item)}</strong></td>
+        <td class="num ${o.missing_hs_count > 0 ? "red-text" : ""}">${fmtNum(o.missing_hs_count)}</td>
+        <td>${esc(o.cskh)}</td>
+        <td>${o.is_tax_refund ? "<span class='badge badge-dry'>Có hoàn thuế</span>" : "-"}</td>
+      </tr>`
+      )
+      .join("");
+    const itemRows = (r.items || [])
+      .map(
+        (it, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><a href="${esc(it.cms_link)}" target="_blank"><strong>${esc(it.order_code)}</strong></a></td>
+        <td>${esc(it.doc_name || "-")}</td>
+        <td><code>${esc(it.doc_hscode || "THIẾU")}</code></td>
+        <td class="num">${fmtNum(it.qty)} ${esc(it.unit)}</td>
+        <td class="num">${it.doc_price ? fmtNum(it.doc_price) : "-"}</td>
+        <td><span class="badge ${it.doc_hscode ? "badge-read" : "badge-write"}">${esc(it.warnings)}</span></td>
+      </tr>`
+      )
+      .join("");
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}
+      <h4>Danh sách Đơn hàng đã chốt thông tin chưa vào tờ khai/lô/xe (${(r.orders || []).length} đơn)</h4>
+      <div class="table-wrap max-h" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã đơn (CMS)</th><th>Trạng thái kho</th><th>Phân loại</th><th>Mã kiện</th><th class="num">Mục chốt</th><th class="num">Thiếu HS</th><th>CSKH</th><th>Hoàn thuế</th></tr></thead><tbody>${ordRows || "<tr><td colspan='9' class='muted'>Không có đơn tồn cần kiểm tra.</td></tr>"}</tbody></table>
+      </div>
+      <h4>Chi tiết từng Mục hàng cho Phòng Doc (${(r.items || []).length} mục)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã đơn</th><th>Tên hàng hóa (DocName)</th><th>Mã HS Doc</th><th class="num">SL</th><th class="num">Đơn giá</th><th>Cảnh báo</th></tr></thead><tbody>${itemRows || "<tr><td colspan='7' class='muted'>Không có mục hàng.</td></tr>"}</tbody></table>
       </div>`,
       { summaryText: r.summary || job.summary, csvFile: r.csv_file }
     );
@@ -1843,7 +2220,7 @@ async function refreshAll() {
   }
 
   banner?.classList.add("hidden");
-  await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads()]);
+  await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads(), loadIntegrationsStatus(false)]);
 }
 
 function showView(name, anchor) {
@@ -1892,6 +2269,9 @@ document.getElementById("btn-refresh-all").addEventListener("click", () => {
   const savedView = localStorage.getItem("erk_last_view") || "";
   const initialView = VIEWS.includes(hashView) ? hashView : VIEWS.includes(savedView) ? savedView : "home";
   showView(initialView);
+  if (document.getElementById("qq-items-body") && !document.getElementById("qq-items-body").children.length) {
+    addQuickQuoteRow({ name: "Mặt hàng mẫu 1", qty: 10, value: 50000000, currency: "VND", tax_nk_pct: 0, tax_other_pct: 0, vat_pct: 8 });
+  }
 })();
 
 refreshAll();
