@@ -38,7 +38,27 @@ DOWNLOADS_DIR = Path.home() / "Downloads"
 ALLOWED_DOWNLOAD_EXTS = {".csv", ".xlsx", ".xls", ".md", ".txt", ".json"}
 SIDECAR_DIR = Path(r"C:\Users\thuyn\.gemini\config\sidecars")
 BRIDGE_TOKEN_FILE = BASE_DIR / "data" / "bridge_token.json"
+APP_CONFIG_FILE = BASE_DIR / "data" / "app_config.json"
 LOCAL_ORIGINS = {"http://127.0.0.1:8787", "http://localhost:8787"}
+
+
+def _load_app_config() -> Dict[str, Any]:
+    if APP_CONFIG_FILE.exists():
+        try:
+            d = json.loads(APP_CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(d, dict):
+                return d
+        except Exception:
+            pass
+    return {"quotation_url": ""}
+
+
+def _save_app_config(patch: Dict[str, Any]) -> Dict[str, Any]:
+    cur = _load_app_config()
+    cur.update(patch)
+    APP_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    APP_CONFIG_FILE.write_text(json.dumps(cur, ensure_ascii=False, indent=2), encoding="utf-8")
+    return cur
 
 
 def _ensure_bridge_token() -> str:
@@ -182,6 +202,52 @@ async def api_integrations_status(request: Request):
 
     data = await asyncio.to_thread(_check)
     return JSONResponse(data)
+
+
+async def api_get_config(request: Request):
+    cfg = await asyncio.to_thread(_load_app_config)
+    return JSONResponse({"ok": True, **cfg})
+
+
+async def api_save_config(request: Request):
+    body = await _read_json(request)
+    q_url = str(body.get("quotation_url") or "").strip()
+    if q_url and not (q_url.startswith("https://") or q_url.startswith("http://")):
+        return JSONResponse({"ok": False, "error": "URL trang báo giá phải bắt đầu bằng https:// hoặc http://"}, status_code=400)
+    cfg = await asyncio.to_thread(_save_app_config, {"quotation_url": q_url})
+    return JSONResponse({"ok": True, **cfg})
+
+
+async def api_nlm_login(request: Request):
+    try:
+        res = await asyncio.to_thread(kd_act.launch_nlm_login)
+        return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+
+
+async def api_outlook_email_body(request: Request):
+    body = await _read_json(request)
+    entry_id = str(body.get("entry_id") or "").strip()
+    if not entry_id:
+        return JSONResponse({"ok": False, "error": "Thiếu entry_id."}, status_code=400)
+    try:
+        res = await asyncio.to_thread(kd_act.get_outlook_email_body, entry_id)
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+
+
+async def api_outlook_open_email(request: Request):
+    body = await _read_json(request)
+    entry_id = str(body.get("entry_id") or "").strip()
+    if not entry_id:
+        return JSONResponse({"ok": False, "error": "Thiếu entry_id."}, status_code=400)
+    try:
+        res = await asyncio.to_thread(kd_act.open_outlook_email, entry_id)
+        return JSONResponse(res)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
 
 async def api_set_cookie(request: Request):
@@ -722,14 +788,16 @@ async def api_run_action(request: Request):
         o_mode = "all" if str(body.get("mode") or "weekly").strip().lower() == "all" else "weekly"
         days = max(1, min(365, int(body.get("days") or 7)))
         merge_excel = bool(body.get("merge_excel", True))
+        filter_source = "all_inbox" if str(body.get("filter_source") or "support_group").strip().lower() == "all_inbox" else "support_group"
         label = "Toàn bộ Inbox" if o_mode == "all" else f"{days} ngày gần nhất"
+        src_lbl = "support@erktransport.com" if filter_source == "support_group" else "Toàn bộ hộp thư"
         job = _launch_python_job(
             action_id=action_id,
-            title=f"Lọc mail tiềm năng Outlook ({acc} · {label})",
+            title=f"Lọc Outlook ({src_lbl} · {label})",
             mode="READ",
-            params={"account": acc, "mode": o_mode, "days": days, "merge_excel": merge_excel},
-            worker_fn=lambda prog, a=acc, m=o_mode, d=days, me=merge_excel: kd_act.run_outlook_leads(
-                account=a, mode=m, days=d, merge_excel=me, on_progress=prog
+            params={"account": acc, "mode": o_mode, "days": days, "merge_excel": merge_excel, "filter_source": filter_source},
+            worker_fn=lambda prog, a=acc, m=o_mode, d=days, me=merge_excel, fs=filter_source: kd_act.run_outlook_leads(
+                account=a, mode=m, days=d, merge_excel=me, filter_source=fs, on_progress=prog
             ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
@@ -768,6 +836,29 @@ async def api_run_action(request: Request):
             ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 14. WRITE: Cập nhật 1 mục hàng Pre-Doc Check trực tiếp lên CMS ---
+    if action_id == "pre-doc-update-item":
+        product_id = int(body.get("product_id") or 0)
+        order_id = int(body.get("order_id") or 0)
+        order_code = str(body.get("order_code") or "").strip()
+        updates = body.get("updates")
+        if product_id <= 0 or not isinstance(updates, dict) or not updates:
+            return JSONResponse({"ok": False, "error": "Thiếu product_id hoặc trường cập nhật hợp lệ."}, status_code=400)
+        job = job_store.create_job(
+            action_id=action_id,
+            title=f"Cập nhật Pre-Doc đơn {order_code or order_id} (ID {product_id})",
+            mode="WRITE",
+            engine="python",
+            params={"product_id": product_id, "order_id": order_id, "order_code": order_code, "updates": updates},
+        )
+        try:
+            res = await asyncio.to_thread(kd_act.update_predoc_item, product_id, order_id, order_code, updates)
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=res.get("summary") or "Đã cập nhật CMS.", result=res)
+            return JSONResponse({"ok": True, "engine": "python", "job": updated, "result": res})
+        except Exception as exc:
+            updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+            return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=400)
 
     return JSONResponse({"ok": False, "error": f"Không hỗ trợ action '{action_id}'."}, status_code=404)
 
@@ -1085,7 +1176,12 @@ async def api_send_telegram(request: Request):
 routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/config", api_get_config, methods=["GET"]),
+    Route("/api/config", api_save_config, methods=["POST"]),
     Route("/api/integrations/status", api_integrations_status, methods=["GET"]),
+    Route("/api/integrations/nlm-login", api_nlm_login, methods=["POST"]),
+    Route("/api/outlook/email-body", api_outlook_email_body, methods=["POST"]),
+    Route("/api/outlook/open-email", api_outlook_open_email, methods=["POST"]),
     Route("/api/bridge-info", api_bridge_info, methods=["GET"]),
     Route("/api/fingerprint", api_fingerprint, methods=["GET"]),
     Route("/api/events", api_events, methods=["GET"]),

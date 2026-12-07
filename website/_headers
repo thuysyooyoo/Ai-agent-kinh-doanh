@@ -4,23 +4,8 @@
 # ═══════════════════════════════════════════════
 
 /*
-  # Cho phép hiển thị trên Web, Mobile App & Mini App
-  X-Frame-Options: SAMEORIGIN
-
-  # Chặn MIME-type sniffing
-  X-Content-Type-Options: nosniff
-
-  # Chặn leak referrer
-  Referrer-Policy: strict-origin-when-cross-origin
-
-  # Bảo vệ XSS cơ bản (fallback cho trình duyệt cũ)
-  X-XSS-Protection: 1; mode=block
-
-  # Chỉ cho phép HTTPS
-  Strict-Transport-Security: max-age=31536000; includeSubDomains
-
-  # Content Security Policy — tối ưu cho cả Web và Mini App
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.sheetjs.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com https://*.google.com https://*.supabase.co https://api.ipify.org https://ipinfo.io https://ipapi.co; base-uri 'self'; form-action 'self'
+  # Cho phép nhúng từ Eureka Command Center (erkcheck.netlify.app & localhost)
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.sheetjs.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' https://script.google.com https://script.googleusercontent.com https://*.googleusercontent.com https://*.google.com https://*.supabase.co https://api.ipify.org https://ipinfo.io https://ipapi.co; base-uri 'self'; form-action 'self'; frame-ancestors 'self' https://erkcheck.netlify.app http://127.0.0.1:8787 http://localhost:8787;
 
   # Chặn tính năng nguy hiểm
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()

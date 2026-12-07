@@ -590,15 +590,121 @@ def check_outlook_status(account: str = "thuyn@erktransport.com") -> Dict[str, A
         pythoncom.CoUninitialize()
 
 
+SUPPORT_ORDER_HINTS = (
+    "đơn hàng", "mã đơn", "vận đơn", "mvđ", "tracking", "giao hàng", "nhận hàng",
+    "hóa đơn", "debit", "công nợ", "khiếu nại", "hỗ trợ", "support", "tờ khai",
+    "lô hàng", "xe hàng", "order", "shipment", "delivery", "invoice", "complaint",
+    "customs", "kiểm hóa", "thông quan",
+)
+EVENT_SPAM_HINTS = (
+    "ssessments", "complimentary pass", "webinar", "conference", "summit",
+    "hội nghị", "hội thảo", "tài trợ", "sponsorship", "sponsor", "giải thưởng",
+    "award", "triển lãm", "exhibition", "expo", "gala", "unsubscribe",
+    "bản tin", "newsletter", "xem trước bài trình bày", "preview presentations",
+)
+
+APPROVED_OUTLOOK_CATEGORIES = [
+    "Khách hỏi báo giá / tư vấn XNK",
+    "Yêu cầu hỗ trợ đơn hàng / CSKH",
+    "Đối tác / Hợp tác / NCC chào hàng",
+    "Email khác gửi vào support@ (đã loại spam/hội thảo)",
+]
+
+
+def _classify_support_email(scanner: Any, subject: str, sender_name: str, sender_email: str, body: str) -> Optional[Tuple[str, str, str]]:
+    """Classify Outlook email into the 4 user-approved categories, rejecting spam/events."""
+    subj_l = (subject or "").lower()
+    body_l = (body or "")[:3000].lower()
+    full_l = f"{subj_l} {sender_name.lower()} {sender_email.lower()} {body_l}"
+
+    if any(h in full_l for h in EVENT_SPAM_HINTS):
+        return None
+    if any(h in full_l for h in getattr(scanner, "SAAS_SOFTWARE_HINTS", ())):
+        return None
+    if any(h in sender_email.lower() for h in getattr(scanner, "SYSTEM_EMAIL_HINTS", ())):
+        return None
+    if any(h in subj_l for h in getattr(scanner, "SYSTEM_SUBJECT_HINTS", ())):
+        return None
+
+    text_sb = f"{subj_l} {body_l}"
+    if any(h in text_sb for h in getattr(scanner, "QUOTE_CONSULT_HINTS", ())):
+        return (
+            "Khách hỏi báo giá / tư vấn XNK",
+            "Cao",
+            "Kiểm tra nhu cầu báo giá / tư vấn tuyến TQ-VN và phản hồi khách.",
+        )
+    if any(h in text_sb for h in SUPPORT_ORDER_HINTS):
+        return (
+            "Yêu cầu hỗ trợ đơn hàng / CSKH",
+            "Cao",
+            "Kiểm tra mã đơn / chứng từ liên quan và chuyển CSKH/Doc xử lý.",
+        )
+    if (
+        any(h in text_sb for h in getattr(scanner, "PARTNERSHIP_HINTS", ()))
+        or any(h in full_l for h in getattr(scanner, "INTL_LOGISTICS_HINTS", ()))
+        or any(h in full_l for h in getattr(scanner, "PHYSICAL_SUPPLIER_HINTS", ()))
+    ):
+        return (
+            "Đối tác / Hợp tác / NCC chào hàng",
+            "Trung bình",
+            "Xem hồ sơ đối tác/NCC chào giá để đánh giá cơ hội hợp tác.",
+        )
+    return (
+        "Email khác gửi vào support@ (đã loại spam/hội thảo)",
+        "Trung bình",
+        "Đọc nhanh nội dung để phân loại và xử lý nếu cần.",
+    )
+
+
+def _fetch_outlook_table_with_recipients(scanner: Any, folder: Any) -> List[Dict[str, Any]]:
+    table = folder.GetTable()
+    try:
+        table.Columns.RemoveAll()
+    except Exception:
+        pass
+    wanted = [
+        "EntryID",
+        "ConversationID",
+        "MessageClass",
+        "Subject",
+        "SenderName",
+        "ReceivedTime",
+        "UnRead",
+        "To",
+        "CC",
+        scanner.PR_SENDER_EMAIL_ADDRESS,
+        scanner.PR_SENDER_SMTP_ADDRESS,
+        scanner.PR_CONVERSATION_INDEX,
+    ]
+    added: List[str] = []
+    for col in wanted:
+        try:
+            table.Columns.Add(col)
+            added.append(col)
+        except Exception:
+            pass
+    rows: List[Dict[str, Any]] = []
+    while not table.EndOfTable:
+        for raw in table.GetArray(500):
+            item: Dict[str, Any] = {}
+            for idx, col in enumerate(added):
+                if idx < len(raw):
+                    item[col] = raw[idx]
+            rows.append(item)
+    return rows
+
+
 def run_outlook_leads(
     account: str = "thuyn@erktransport.com",
     mode: str = "weekly",
     days: int = 7,
     merge_excel: bool = True,
+    filter_source: str = "support_group",
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
-    """Scan Outlook Classic Inbox via MAPI COM and build CSV + 2-sheet Excel reports."""
+    """Scan Outlook Classic Inbox (default support@erktransport.com group) via COM MAPI."""
     import pythoncom
+    import win32com.client
 
     def prog(msg: str):
         if on_progress:
@@ -607,53 +713,150 @@ def run_outlook_leads(
     mode_clean = "all" if str(mode).strip().lower() == "all" else "weekly"
     days_clean = max(1, min(365, _safe_int(days, 7)))
     acc_clean = (account or "thuyn@erktransport.com").strip() or "thuyn@erktransport.com"
+    source_clean = "all_inbox" if str(filter_source or "").strip().lower() == "all_inbox" else "support_group"
 
     pythoncom.CoInitialize()
     try:
         scanner, exporter = _get_outlook_modules()
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        namespace = outlook.GetNamespace("MAPI")
+        store, inbox, resolved_account = scanner._resolve_inbox(namespace, acc_clean)
+
         today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
         today_iso = datetime.now(VN_TZ).strftime("%Y-%m-%d")
-        batch_label = f"Quét toàn bộ {today_str}" if mode_clean == "all" else f"Tuần {today_str} ({days_clean} ngày)"
+        batch_label = f"Quét {source_clean} {today_str}" if mode_clean == "all" else f"{source_clean} {today_str} ({days_clean} ngày)"
 
-        prog(f"Đang quét Outlook Classic ({acc_clean} · {mode_clean})...")
-        data = scanner.scan_inbox(
-            account=acc_clean,
-            mode=mode_clean,
-            days=days_clean,
-            batch_label=batch_label,
-        )
+        prog(f"Đang đọc bảng Inbox Outlook ({resolved_account} · {source_clean})...")
+        inbox_rows = _fetch_outlook_table_with_recipients(scanner, inbox)
+        now_local = datetime.now()
+        cutoff = now_local - timedelta(days=days_clean) if mode_clean == "weekly" else None
 
-        meta = data.get("metadata") or {}
-        leads = data.get("potential_leads") or []
-        cat_counts = meta.get("category_counts") or {}
+        total_in_window = 0
+        excluded_non_support = 0
+        excluded_spam_internal = 0
+        candidate_rows: List[Tuple[datetime, Dict[str, Any]]] = []
+
+        for row in inbox_rows:
+            rec_dt = scanner._to_local_naive(row.get("ReceivedTime"))
+            if cutoff is not None and (rec_dt is None or rec_dt < cutoff):
+                continue
+            msg_class = str(row.get("MessageClass") or "")
+            if msg_class and not msg_class.startswith("IPM.Note"):
+                continue
+            total_in_window += 1
+
+            to_str = str(row.get("To") or "")
+            cc_str = str(row.get("CC") or "")
+            if source_clean == "support_group":
+                rcpt_l = f"{to_str} {cc_str}".lower()
+                if ("support@erktransport.com" not in rcpt_l) and ("support-eureka" not in rcpt_l):
+                    excluded_non_support += 1
+                    continue
+
+            sender_email = str(row.get(scanner.PR_SENDER_SMTP_ADDRESS) or row.get(scanner.PR_SENDER_EMAIL_ADDRESS) or "")
+            sender_name = str(row.get("SenderName") or "")
+            subj = str(row.get("Subject") or "")
+            if "@erktransport.com" in sender_email.lower() and "support" not in sender_email.lower():
+                excluded_spam_internal += 1
+                continue
+            if any(h in sender_name.lower() for h in ("sharepoint", "microsoft teams", "onedrive")):
+                excluded_spam_internal += 1
+                continue
+            if any(h in subj.lower() for h in EVENT_SPAM_HINTS):
+                excluded_spam_internal += 1
+                continue
+
+            candidate_rows.append((rec_dt or datetime.min, row))
+
+        candidate_rows.sort(key=lambda pair: pair[0], reverse=True)
+        prog(f"Đang phân tích {len(candidate_rows)} email phù hợp phạm vi...")
+
+        category_counts: Dict[str, int] = {k: 0 for k in APPROVED_OUTLOOK_CATEGORIES}
+        leads: List[Dict[str, Any]] = []
+
+        for rec_dt, row in candidate_rows:
+            entry_id = str(row.get("EntryID") or "")
+            if not entry_id:
+                continue
+            try:
+                mail_item = namespace.GetItemFromID(entry_id)
+            except Exception:
+                continue
+
+            subject = _strip_emoji(str(getattr(mail_item, "Subject", "") or row.get("Subject") or ""))
+            sender_name = _strip_emoji(str(getattr(mail_item, "SenderName", "") or row.get("SenderName") or ""))
+            fallback_email = str(row.get(scanner.PR_SENDER_SMTP_ADDRESS) or row.get(scanner.PR_SENDER_EMAIL_ADDRESS) or "")
+            sender_email = scanner._resolve_smtp_from_item(mail_item, fallback_email)
+            body_text = str(getattr(mail_item, "Body", "") or "")
+            to_line = _strip_emoji(str(getattr(mail_item, "To", "") or row.get("To") or ""))
+            cc_line = _strip_emoji(str(getattr(mail_item, "CC", "") or row.get("CC") or ""))
+            unread = bool(row.get("UnRead", getattr(mail_item, "UnRead", False)))
+
+            classified = _classify_support_email(scanner, subject, sender_name, sender_email, body_text)
+            if classified is None:
+                excluded_spam_internal += 1
+                continue
+
+            cat, prio, action = classified
+            category_counts[cat] = category_counts.get(cat, 0) + 1
+            leads.append(
+                {
+                    "batch": batch_label,
+                    "entry_id": entry_id,
+                    "priority": prio,
+                    "category": cat,
+                    "received_time": scanner._format_dt(rec_dt),
+                    "original_status": "Chưa đọc" if unread else "Đã đọc",
+                    "tab": str(inbox.Name),
+                    "to_line": to_line,
+                    "cc_line": cc_line,
+                    "sender_name": sender_name,
+                    "sender_email": sender_email,
+                    "subject": subject,
+                    "summary": _strip_emoji(scanner._clean_text(body_text, limit=360)),
+                    "body_preview": _strip_emoji(body_text[:3500]),
+                    "action": action,
+                }
+            )
+
+        meta = {
+            "account": resolved_account,
+            "filter_source": source_clean,
+            "scan_time": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M") + " (GMT+7)",
+            "scan_window": "Toàn bộ hộp thư đến" if mode_clean == "all" else f"{days_clean} ngày gần nhất",
+            "batch_label": batch_label,
+            "tabs_checked": f"Outlook Classic - {inbox.Name} ({'support@erktransport.com' if source_clean == 'support_group' else 'Toàn bộ Inbox'})",
+            "total_24h": total_in_window,
+            "multi_turn_excluded_count": excluded_non_support,
+            "single_excluded_count": excluded_spam_internal,
+            "potential_leads_count": len(leads),
+            "category_counts": category_counts,
+            "technical_notes": [
+                "Quét trực tiếp Outlook Classic COM MAPI, giữ nguyên trạng thái Đã đọc / Chưa đọc.",
+                "Lọc email gửi tới group support@erktransport.com (mặc định), loại bỏ spam/hội thảo/nội bộ và phân 4 nhóm chuẩn.",
+            ],
+        }
 
         EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
-        csv_name = f"Mail_Tiem_Nang_Outlook_{today_iso}.csv"
+        csv_name = f"Mail_Support_Outlook_{today_iso}.csv"
         csv_path = EXPORTS_DIR / csv_name
         with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
             w.writerow([
                 "STT", "Dot_Quet", "Uu_Tien", "Nhom_Tieu_Chi", "Thoi_Gian_Nhan",
-                "Trang_Thai", "Nguoi_Gui", "Email", "Tieu_De", "Tom_Tat", "Hanh_Dong_Goi_Y",
+                "Trang_Thai", "Nguoi_Gui", "Email", "Gui_Toi_To_CC", "Tieu_De", "Tom_Tat", "Hanh_Dong_Goi_Y",
             ])
             for idx, item in enumerate(leads, start=1):
                 w.writerow([
-                    idx,
-                    _strip_emoji(item.get("batch", "")),
-                    _strip_emoji(item.get("priority", "")),
-                    _strip_emoji(item.get("category", "")),
-                    item.get("received_time", ""),
-                    item.get("original_status", ""),
-                    _strip_emoji(item.get("sender_name", "")),
-                    item.get("sender_email", ""),
-                    _strip_emoji(item.get("subject", "")),
-                    _strip_emoji(item.get("summary", "")),
-                    _strip_emoji(item.get("action", "")),
+                    idx, item["batch"], item["priority"], item["category"], item["received_time"],
+                    item["original_status"], item["sender_name"], item["sender_email"],
+                    f"To: {item['to_line']} | CC: {item['cc_line']}",
+                    item["subject"], item["summary"], item["action"],
                 ])
 
-        prog(f"Đang xuất Excel 2 sheet ({len(leads)} mail tiềm năng)...")
+        prog(f"Đang xuất Excel 2 sheet ({len(leads)} email)...")
         json_tmp_path = EXPORTS_DIR / f"outlook_leads_tmp_{today_iso}.json"
-        json_tmp_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        json_tmp_path.write_text(json.dumps({"metadata": meta, "potential_leads": leads}, ensure_ascii=False, indent=2), encoding="utf-8")
 
         xlsx_copy_name = f"BAO_CAO_MAIL_TIEM_NANG_OUTLOOK_{today_iso}.xlsx"
         xlsx_copy_path = EXPORTS_DIR / xlsx_copy_name
@@ -666,40 +869,23 @@ def run_outlook_leads(
             try:
                 exporter.export_report(json_tmp_path, master_xlsx, merge=True)
                 master_updated = True
-            except SystemExit:
+            except (SystemExit, PermissionError):
                 excel_locked_warning = (
                     f"File tổng hợp '{master_xlsx.name}' đang mở trong Excel nên chưa ghi đè trực tiếp; "
                     f"đã lưu bản mới vào Downloads\\cms_erk_exports\\{xlsx_copy_name}."
                 )
-            except PermissionError:
-                excel_locked_warning = (
-                    f"File tổng hợp '{master_xlsx.name}' đang bị khóa; "
-                    f"đã lưu bản mới vào Downloads\\cms_erk_exports\\{xlsx_copy_name}."
-                )
 
+        src_desc = "group support@erktransport.com" if source_clean == "support_group" else "toàn bộ Inbox"
         summary = (
-            f"Lọc Outlook ({meta.get('account', acc_clean)}): Quét {meta.get('total_24h', 0)} email | "
-            f"Bỏ qua hội thoại: {meta.get('multi_turn_excluded_count', 0)} | "
-            f"Loại trừ đơn: {meta.get('single_excluded_count', 0)} | "
-            f"Tiềm năng: {len(leads)} email"
+            f"Lọc Outlook ({src_desc}): Quét {total_in_window} email | "
+            f"Khác nhóm/spam đã loại: {excluded_non_support + excluded_spam_internal} | "
+            f"Phù hợp: {len(leads)} email"
         )
         return {
             "metadata": meta,
-            "category_counts": cat_counts,
-            "leads": [
-                {
-                    "priority": _strip_emoji(x.get("priority", "")),
-                    "category": _strip_emoji(x.get("category", "")),
-                    "received_time": x.get("received_time", ""),
-                    "original_status": x.get("original_status", ""),
-                    "sender_name": _strip_emoji(x.get("sender_name", "")),
-                    "sender_email": x.get("sender_email", ""),
-                    "subject": _strip_emoji(x.get("subject", "")),
-                    "summary": _strip_emoji(x.get("summary", "")),
-                    "action": _strip_emoji(x.get("action", "")),
-                }
-                for x in leads[:200]
-            ],
+            "filter_source": source_clean,
+            "category_counts": category_counts,
+            "leads": leads[:250],
             "total_leads": len(leads),
             "csv_file": csv_name,
             "xlsx_file": xlsx_copy_name,
@@ -707,6 +893,70 @@ def run_outlook_leads(
             "master_updated": master_updated,
             "excel_locked_warning": excel_locked_warning,
             "summary": summary,
+        }
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def get_outlook_email_body(entry_id: str) -> Dict[str, Any]:
+    """Read full email content from Outlook Classic by EntryID without modifying UnRead."""
+    import pythoncom
+    import win32com.client
+
+    eid = str(entry_id or "").strip()
+    if not eid:
+        raise ValueError("Thiếu EntryID email.")
+
+    pythoncom.CoInitialize()
+    try:
+        scanner, _ = _get_outlook_modules()
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        ns = outlook.GetNamespace("MAPI")
+        item = ns.GetItemFromID(eid)
+        rec_dt = scanner._to_local_naive(getattr(item, "ReceivedTime", None))
+        sender_email = scanner._resolve_smtp_from_item(item, "")
+        attachments = []
+        try:
+            for att in item.Attachments:
+                attachments.append(str(getattr(att, "FileName", "") or ""))
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "entry_id": eid,
+            "subject": _strip_emoji(str(getattr(item, "Subject", "") or "")),
+            "sender_name": _strip_emoji(str(getattr(item, "SenderName", "") or "")),
+            "sender_email": sender_email,
+            "to_line": _strip_emoji(str(getattr(item, "To", "") or "")),
+            "cc_line": _strip_emoji(str(getattr(item, "CC", "") or "")),
+            "received_time": scanner._format_dt(rec_dt),
+            "unread": bool(getattr(item, "UnRead", False)),
+            "attachments": attachments,
+            "body": _strip_emoji(str(getattr(item, "Body", "") or ""))[:15000],
+        }
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def open_outlook_email(entry_id: str) -> Dict[str, Any]:
+    """Open the email window in Outlook Classic desktop app on the company PC."""
+    import pythoncom
+    import win32com.client
+
+    eid = str(entry_id or "").strip()
+    if not eid:
+        raise ValueError("Thiếu EntryID email.")
+
+    pythoncom.CoInitialize()
+    try:
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        ns = outlook.GetNamespace("MAPI")
+        item = ns.GetItemFromID(eid)
+        item.Display(False)
+        return {
+            "ok": True,
+            "subject": _strip_emoji(str(getattr(item, "Subject", "") or "")),
+            "message": "Đã bật cửa sổ email trong Outlook Classic trên máy công ty.",
         }
     finally:
         pythoncom.CoUninitialize()
@@ -794,6 +1044,21 @@ def check_notebooklm_status(force: bool = False) -> Dict[str, Any]:
         _NLM_STATUS_CACHE["ts"] = now
         _NLM_STATUS_CACHE["data"] = res
     return res
+
+
+def launch_nlm_login() -> Dict[str, Any]:
+    """Clear cache and launch `nlm login` interactive Google sign-in browser window on host PC."""
+    if not NLM_EXE.exists():
+        return {"ok": False, "error": f"Không tìm thấy {NLM_EXE}"}
+    with _NLM_CACHE_LOCK:
+        _NLM_STATUS_CACHE["ts"] = 0.0
+        _NLM_STATUS_CACHE["data"] = None
+    creationflags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+    subprocess.Popen([str(NLM_EXE), "login"], creationflags=creationflags)
+    return {
+        "ok": True,
+        "message": "Đã bật cửa sổ đăng nhập Google NotebookLM trên máy công ty. Sau khi đăng nhập xong thuyn.bic@gmail.com, bấm 'Kiểm tra NLM' để cập nhật trạng thái.",
+    }
 
 
 _XNK_DB_LOCK = threading.Lock()
@@ -1378,6 +1643,7 @@ def run_pre_doc_check(
 
             item_rows.append(
                 {
+                    "product_id": _safe_int(prod.get("Id"), 0),
                     "order_id": oid,
                     "order_code": info["order_code"],
                     "cms_link": f"https://cms.erktransport.com/order/orderdetail/{oid}",
@@ -1398,6 +1664,7 @@ def run_pre_doc_check(
                     "brand": brand,
                     "model": model,
                     "country": country,
+                    "country_code": str(prod.get("CountryCode") or "").strip(),
                     "check_status": chk,
                     "warnings": ", ".join(warnings) if warnings else "Đủ cơ bản",
                 }
@@ -1464,5 +1731,65 @@ def run_pre_doc_check(
         "orders": order_rows,
         "items": item_rows[:300],
         "csv_file": csv_name,
+        "summary": summary,
+    }
+
+
+def update_predoc_item(
+    product_id: int,
+    order_id: int = 0,
+    order_code: str = "",
+    updates: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Update Doc fields for a single CMS order item (/orderproduct/Update*) directly."""
+    pid = _safe_int(product_id, 0)
+    if pid <= 0:
+        raise ValueError("Mã mục hàng (product_id) không hợp lệ.")
+    if not isinstance(updates, dict) or not updates:
+        raise ValueError("Không có trường dữ liệu nào cần cập nhật.")
+
+    endpoint_map = {
+        "doc_name": ("/orderproduct/UpdateDocName", "Tên hàng Doc"),
+        "doc_hscode": ("/orderproduct/UpdateDOCHSCODE", "Mã HS Doc"),
+        "doc_unit_package": ("/orderproduct/UpdateDoCUnitPackage", "Đơn vị tính"),
+        "country_code": ("/orderproduct/UpdateCountryCode", "Mã nước"),
+    }
+
+    to_apply: List[Tuple[str, str, str, str]] = []
+    for k, val in updates.items():
+        if k not in endpoint_map:
+            continue
+        ep, label = endpoint_map[k]
+        to_apply.append((k, ep, label, _strip_emoji(str(val or "").strip())))
+
+    if not to_apply:
+        raise ValueError("Không có trường hợp lệ được gửi lên CMS.")
+
+    kho = cms_svc.get_kho_client()
+    sess = kho.build_http_session()
+
+    results: Dict[str, Any] = {}
+    errors: List[str] = []
+    for field_key, ep, label, clean_val in to_apply:
+        resp = kho._post_json(sess, ep, {"pk": pid, "value": clean_val}, timeout=25)
+        results[field_key] = resp
+        if isinstance(resp, dict):
+            code = resp.get("Code", resp.get("code"))
+            if code is not None and _safe_int(code, 0) <= 0:
+                msg = resp.get("Text") or resp.get("text") or f"CMS trả code={code}"
+                errors.append(f"{label}: {msg}")
+
+    if errors:
+        raise RuntimeError("Cập nhật CMS không thành công: " + "; ".join(errors))
+
+    changed_labels = [lbl for _, _, lbl, _ in to_apply]
+    summary = f"Đã cập nhật CMS cho đơn {order_code or order_id} (ID mục hàng {pid}): {', '.join(changed_labels)}"
+    return {
+        "ok": True,
+        "product_id": pid,
+        "order_id": order_id,
+        "order_code": order_code,
+        "updated_fields": {k: v for k, _, _, v in to_apply},
+        "cms_responses": results,
         "summary": summary,
     }
