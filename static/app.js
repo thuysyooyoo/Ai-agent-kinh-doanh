@@ -67,6 +67,54 @@ const state = {
   c360Metric: "volume_m3",
   qqType: "LCL",
   lastQuoteCopyText: "",
+  activeSubtab: "",
+  lastOutlookData: null,
+  lastOutlookJob: null,
+  outlookExpandedCat: "",
+  lastPreDocData: null,
+  lastPreDocJob: null,
+  editingPreDocIdx: -1,
+  currentEmailEntryId: "",
+  quotationUrl: "",
+  authUser: null,
+};
+
+const SUPA_URL = "https://ilnthvhyzgqyfavgyeoa.supabase.co";
+const SUPA_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlsbnRodmh5emdxeWZhdmd5ZW9hIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTE0MDkxNDUsImV4cCI6MjEwNjk4NTE0NX0.B8NgRNCa6QF5xDuR0YYm9JFsxdXzG_iNouSxwHAWdi4";
+
+const SUBTAB_MAP = {
+  quantri: {
+    taichinh: { id: "qt-taichinh", title: "Quản trị PKD — Tài chính PKD" },
+    khachhang: { id: "qt-khachhang", title: "Quản trị PKD — Khách hàng" },
+    nhansu: { id: "qt-nhansu", title: "Quản trị PKD — Nhân sự & P3" },
+    baocao: { id: "qt-baocao", title: "Quản trị PKD — Báo cáo năm" },
+    thuvien: { id: "qt-thuvien", title: "Quản trị PKD — Thư viện quy trình" },
+  },
+  marketing: {
+    kenh: { id: "mk-kenh", title: "Marketing — Hiệu quả kênh" },
+    pheu: { id: "mk-pheu", title: "Marketing — Phễu L0 - L1" },
+    xephang: { id: "mk-xephang", title: "Marketing — Xếp hạng sale" },
+    p3: { id: "mk-p3", title: "Marketing — KPI & P3 Marketing" },
+    auto: { id: "mk-auto", title: "Marketing — Automation" },
+  },
+  kinhdoanh: {
+    baogia: { id: "kd-baogia", title: "Kinh doanh — Báo giá & Ước tính giá" },
+    outlook: { id: "kd-outlook", title: "Kinh doanh — Lọc mail support@" },
+    xnk: { id: "kd-xnk", title: "Kinh doanh — Tra cứu chính sách XNK" },
+    predoc: { id: "kd-predoc", title: "Kinh doanh — Pre-Doc Check CMS" },
+    kho: { id: "kd-kho", title: "Kinh doanh — Kho CMS" },
+    auto: { id: "kd-auto", title: "Kinh doanh — Automation" },
+  },
+  branding: {
+    notes: { id: "br-notes", title: "Branding — Nhật ký ngày" },
+    auto: { id: "br-auto", title: "Branding — Automation" },
+  },
+  hethong: {
+    reports: { id: "ht-reports", title: "Hệ thống — Kho file báo cáo" },
+    jobs: { id: "ht-jobs", title: "Hệ thống — Nhật ký lệnh" },
+    auto: { id: "ht-auto", title: "Hệ thống — Automation khác" },
+    connect: { id: "ht-connect", title: "Hệ thống — Kết nối" },
+  },
 };
 
 const VIEWS = ["home", "quantri", "marketing", "kinhdoanh", "branding", "hethong"];
@@ -735,11 +783,213 @@ async function loadIntegrationsStatus(force = false) {
     if (connNlm) {
       connNlm.innerHTML = n.ok
         ? `<span class="green-text"><strong>Sẵn sàng</strong> · ${esc(n.message || "")}</span>`
-        : `<span class="amber-text"><strong>Cần làm mới phiên Google</strong> · ${esc(n.message || "Chạy nlm login")}</span>`;
+        : `<span class="amber-text"><strong>Cần làm mới phiên Google</strong> · ${esc(n.message || "Bấm Đăng nhập NotebookLM")}</span>`;
     }
     if (force) toast("Đã cập nhật trạng thái Outlook & NotebookLM.", "ok");
   } catch (err) {
     if (force) toast("Kiểm tra kết nối thất bại: " + err.message, "err");
+  }
+}
+
+async function triggerNlmLogin() {
+  if (!isConnectedMode()) {
+    return toast("Cần kết nối Bridge về máy công ty để mở cửa sổ đăng nhập NotebookLM.", "err");
+  }
+  try {
+    const res = await apiFetch("/api/integrations/nlm-login", { method: "POST", body: "{}" });
+    toast(res.message || "Đã bật trình duyệt đăng nhập NotebookLM trên máy công ty.", "ok");
+  } catch (err) {
+    toast("Không thể mở cửa sổ đăng nhập: " + err.message, "err");
+  }
+}
+
+/* ---------------- SUPABASE SHARED AUTH ---------------- */
+function getStoredAuthUser() {
+  const raw = localStorage.getItem("eureka_logged_in_user") || sessionStorage.getItem("eureka_logged_in_user");
+  if (!raw) return null;
+  try {
+    const obj = JSON.parse(raw);
+    return obj && obj.username ? obj : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function updateSidebarUserUI() {
+  const user = state.authUser || getStoredAuthUser();
+  const bar = document.getElementById("sidebar-user-bar");
+  const nameEl = document.getElementById("sidebar-user-name");
+  if (user && bar && nameEl) {
+    nameEl.textContent = user.displayName || user.username;
+    bar.classList.remove("hidden");
+  } else if (bar) {
+    bar.classList.add("hidden");
+  }
+}
+
+function initAuthGate() {
+  const gate = document.getElementById("auth-gate");
+  const bypassBtn = document.getElementById("btn-local-bypass");
+  if (IS_LOCAL && bypassBtn) bypassBtn.classList.remove("hidden");
+  const existing = getStoredAuthUser();
+  if (existing) {
+    state.authUser = existing;
+    gate?.classList.add("hidden");
+    updateSidebarUserUI();
+    return true;
+  }
+  gate?.classList.remove("hidden");
+  return false;
+}
+
+async function submitCommandCenterLogin(ev) {
+  ev.preventDefault();
+  const uEl = document.getElementById("auth-username");
+  const pEl = document.getElementById("auth-password");
+  const errEl = document.getElementById("auth-error-msg");
+  const btn = document.getElementById("auth-submit-btn");
+  const username = (uEl?.value || "").trim();
+  const password = (pEl?.value || "").trim();
+  if (!username || !password) return;
+
+  errEl?.classList.add("hidden");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang xác thực Supabase...";
+  }
+  try {
+    const email = username.includes("@") ? username : `${username.toLowerCase()}@eureka.local`;
+    const resp = await fetch(`${SUPA_URL}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: SUPA_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!resp.ok) {
+      throw new Error("Tên đăng nhập hoặc mật khẩu không chính xác!");
+    }
+    const authData = await resp.json();
+    const userObj = {
+      username,
+      displayName: authData.user?.user_metadata?.displayName || username,
+      role: authData.user?.user_metadata?.role || (username.toLowerCase() === "admin" ? "admin" : "user"),
+    };
+    localStorage.setItem("eureka_logged_in_user", JSON.stringify(userObj));
+    sessionStorage.setItem("eureka_logged_in_user", JSON.stringify(userObj));
+    if (authData.access_token) {
+      localStorage.setItem("eureka_sb_access_token", authData.access_token);
+      sessionStorage.setItem("eureka_sb_access_token", authData.access_token);
+    }
+    state.authUser = userObj;
+    document.getElementById("auth-gate")?.classList.add("hidden");
+    updateSidebarUserUI();
+    toast(`Xin chào ${userObj.displayName}!`, "ok");
+    await refreshAll();
+    if (isConnectedMode()) connectRealtimeSSE();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || "Đăng nhập thất bại.";
+      errEl.classList.remove("hidden");
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Đăng nhập";
+    }
+  }
+}
+
+function bypassLocalAuth() {
+  if (!IS_LOCAL) return;
+  const userObj = { username: "local_pc", displayName: "Phiên nội bộ (127.0.0.1)", role: "admin" };
+  sessionStorage.setItem("eureka_logged_in_user", JSON.stringify(userObj));
+  state.authUser = userObj;
+  document.getElementById("auth-gate")?.classList.add("hidden");
+  updateSidebarUserUI();
+  toast("Đã vào bằng phiên nội bộ máy công ty.", "ok");
+  refreshAll();
+  connectRealtimeSSE();
+}
+
+function logoutCommandCenter() {
+  localStorage.removeItem("eureka_logged_in_user");
+  localStorage.removeItem("eureka_sb_access_token");
+  sessionStorage.removeItem("eureka_logged_in_user");
+  sessionStorage.removeItem("eureka_sb_access_token");
+  state.authUser = null;
+  updateSidebarUserUI();
+  document.getElementById("auth-gate")?.classList.remove("hidden");
+}
+
+/* ---------------- BÁO GIÁ IFRAME & SUB-TABS ---------------- */
+function switchBaoGiaTab(tabName) {
+  const isIframe = tabName !== "python";
+  document.getElementById("bg-pane-iframe")?.classList.toggle("hidden", !isIframe);
+  document.getElementById("bg-pane-python")?.classList.toggle("hidden", isIframe);
+  document.querySelectorAll("#baogia-mode-tabs .tab").forEach((b) => {
+    b.classList.toggle("active", b.dataset.bgtab === (isIframe ? "iframe" : "python"));
+  });
+}
+
+function applyQuotationUrl(url) {
+  const clean = (url || "").trim();
+  state.quotationUrl = clean;
+  const inp = document.getElementById("in-quote-site-url");
+  if (inp && inp.value !== clean) inp.value = clean;
+  const wrap = document.getElementById("quote-iframe-wrap");
+  const empty = document.getElementById("quote-iframe-empty");
+  const frame = document.getElementById("quote-site-iframe");
+  const linkBtn = document.getElementById("btn-open-quote-tab");
+  if (clean) {
+    if (frame && frame.src !== clean) frame.src = clean;
+    wrap?.classList.remove("hidden");
+    empty?.classList.add("hidden");
+    if (linkBtn) {
+      linkBtn.href = clean;
+      linkBtn.classList.remove("hidden");
+    }
+  } else {
+    wrap?.classList.add("hidden");
+    empty?.classList.remove("hidden");
+    linkBtn?.classList.add("hidden");
+  }
+}
+
+async function loadAppConfig() {
+  const localSaved = (localStorage.getItem("erk_quotation_site_url") || "").trim();
+  if (localSaved) applyQuotationUrl(localSaved);
+  if (!isConnectedMode()) return;
+  try {
+    const res = await apiFetch("/api/config");
+    const url = (res.quotation_url || "").trim();
+    if (url) {
+      localStorage.setItem("erk_quotation_site_url", url);
+      applyQuotationUrl(url);
+    }
+  } catch (_) {}
+}
+
+async function saveQuotationUrl() {
+  const url = (document.getElementById("in-quote-site-url")?.value || "").trim();
+  if (url && !/^https?:\/\//i.test(url)) {
+    return toast("URL phải bắt đầu bằng https:// hoặc http://", "err");
+  }
+  localStorage.setItem("erk_quotation_site_url", url);
+  applyQuotationUrl(url);
+  if (isConnectedMode()) {
+    try {
+      await apiFetch("/api/config", { method: "POST", body: JSON.stringify({ quotation_url: url }) });
+    } catch (err) {
+      return toast("Lưu cấu hình lên server lỗi: " + err.message, "err");
+    }
+  }
+  toast(url ? "Đã lưu link Trang Ước tính giá và tải khung hiển thị." : "Đã xóa URL trang Ước tính giá.", "ok");
+}
+
+function reloadQuoteIframe() {
+  const frame = document.getElementById("quote-site-iframe");
+  if (frame && state.quotationUrl) {
+    frame.src = state.quotationUrl;
+    toast("Đang tải lại Trang Ước tính giá...");
   }
 }
 
@@ -1010,6 +1260,7 @@ async function runReadAction(actionId) {
     showResultPanel(`Đang tính Báo giá nhanh (${payload.quote_type})...`, "", "<p>Đang áp dụng bảng giá & công thức Phòng Kinh doanh bằng Python...</p>");
   } else if (actionId === "outlook-leads") {
     payload = {
+      filter_source: document.getElementById("in-outlook-source")?.value || "support_group",
       account: document.getElementById("in-outlook-account").value.trim() || "thuyn@erktransport.com",
       mode: document.getElementById("in-outlook-mode").value,
       days: Number(document.getElementById("in-outlook-days").value || 7),
@@ -1474,45 +1725,14 @@ function renderDirectActionResult(actionId, r, job) {
   }
 
   if (actionId === "outlook-leads") {
-    const meta = r.metadata || {};
-    const warnHtml = r.excel_locked_warning ? `<div class="alert-banner alert-warning">${esc(r.excel_locked_warning)}</div>` : "";
-    const kpis = `
-      <div class="kpi-row">
-        <div class="kpi-box"><div class="kpi-lbl">Tổng email trong phạm vi</div><div class="kpi-val">${fmtNum(meta.total_24h || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Bỏ qua hội thoại / đơn lẻ</div><div class="kpi-val">${fmtNum(meta.multi_turn_excluded_count || 0)} / ${fmtNum(meta.single_excluded_count || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Email tiềm năng</div><div class="kpi-val green-text">${fmtNum(r.total_leads || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">File Excel 2 sheet</div><div class="kpi-val" style="font-size:14px">${esc(r.xlsx_file || "-")}</div></div>
-      </div>`;
-    const catRows = Object.entries(r.category_counts || {})
-      .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num"><strong>${fmtNum(v)}</strong></td></tr>`)
-      .join("");
-    const leadRows = (r.leads || [])
-      .map(
-        (x, i) => `
-      <tr>
-        <td>${i + 1}</td>
-        <td><span class="badge ${x.priority === "Cao" ? "badge-write" : "badge-dry"}">${esc(x.priority)}</span></td>
-        <td>${esc(x.category)}</td>
-        <td>${esc(x.received_time)}</td>
-        <td><strong>${esc(x.sender_name)}</strong><br/><span class="muted">${esc(x.sender_email)}</span></td>
-        <td><strong>${esc(x.subject)}</strong><br/><span class="muted">${esc(x.summary)}</span></td>
-        <td>${esc(x.action)}</td>
-      </tr>`
-      )
-      .join("");
-    const xlsxLink = r.xlsx_file
-      ? `<p style="margin:6px 0 12px"><a class="btn btn-ghost btn-sm" href="${esc(apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(r.xlsx_file)}`)))}" target="_blank">Tải báo cáo Excel (.xlsx 2 sheet)</a></p>`
-      : "";
-    showResultPanel(
-      job.title,
-      r.summary || job.summary,
-      `${warnHtml}${kpis}${xlsxLink}
-      <h4>Phân bổ theo 5 nhóm tiêu chí</h4>
-      <div class="table-wrap" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Nhóm tiêu chí</th><th class="num">Số lượng</th></tr></thead><tbody>${catRows}</tbody></table></div>
-      <h4>Danh sách email tiềm năng (${(r.leads || []).length}/${fmtNum(r.total_leads || 0)})</h4>
-      <div class="table-wrap max-h"><table class="data-table"><thead><tr><th>#</th><th>Ưu tiên</th><th>Nhóm</th><th>Thời gian</th><th>Người gửi</th><th>Tiêu đề &amp; Tóm tắt</th><th>Đề xuất</th></tr></thead><tbody>${leadRows || "<tr><td colspan='7' class='muted'>Không có email tiềm năng mới trong phạm vi này.</td></tr>"}</tbody></table></div>`,
-      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
-    );
+    state.lastOutlookData = r;
+    state.lastOutlookJob = job;
+    const counts = r.category_counts || {};
+    const firstNonEmpty = Object.keys(counts).find((k) => Number(counts[k] || 0) > 0) || "";
+    if (!state.outlookExpandedCat || (counts[state.outlookExpandedCat] === undefined && state.outlookExpandedCat !== "ALL")) {
+      state.outlookExpandedCat = firstNonEmpty || "ALL";
+    }
+    renderOutlookResultView();
     return;
   }
 
@@ -1571,59 +1791,13 @@ function renderDirectActionResult(actionId, r, job) {
   }
 
   if (actionId === "pre-doc-check") {
-    const kpis = `
-      <div class="kpi-row">
-        <div class="kpi-box"><div class="kpi-lbl">Đơn đã chốt chưa vào TK/Lô/Xe</div><div class="kpi-val">${fmtNum(r.orders_count || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Tổng số mục hàng cần check</div><div class="kpi-val">${fmtNum(r.items_count || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Mục thiếu Mã HS Doc</div><div class="kpi-val ${r.missing_hs_count > 0 ? "red-text" : "green-text"}">${fmtNum(r.missing_hs_count || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Đã xếp xe chưa có TK/Lô</div><div class="kpi-val amber-text">${fmtNum(r.car_no_file_orders_count || 0)} đơn</div></div>
-      </div>`;
-    const ordRows = (r.orders || [])
-      .map(
-        (o, idx) => `
-      <tr>
-        <td>${idx + 1}</td>
-        <td><a href="${esc(o.cms_link)}" target="_blank"><strong>${esc(o.order_code)}</strong></a></td>
-        <td>${esc(o.status_name)}</td>
-        <td>${esc(o.classification)}</td>
-        <td><code>${esc(o.packages)}</code></td>
-        <td class="num"><strong>${fmtNum(o.total_item)}</strong></td>
-        <td class="num ${o.missing_hs_count > 0 ? "red-text" : ""}">${fmtNum(o.missing_hs_count)}</td>
-        <td>${esc(o.cskh)}</td>
-        <td>${o.is_tax_refund ? "<span class='badge badge-dry'>Có hoàn thuế</span>" : "-"}</td>
-      </tr>`
-      )
-      .join("");
-    const itemRows = (r.items || [])
-      .map(
-        (it, idx) => `
-      <tr>
-        <td>${idx + 1}</td>
-        <td><a href="${esc(it.cms_link)}" target="_blank"><strong>${esc(it.order_code)}</strong></a></td>
-        <td>${esc(it.doc_name || "-")}</td>
-        <td><code>${esc(it.doc_hscode || "THIẾU")}</code></td>
-        <td class="num">${fmtNum(it.qty)} ${esc(it.unit)}</td>
-        <td class="num">${it.doc_price ? fmtNum(it.doc_price) : "-"}</td>
-        <td><span class="badge ${it.doc_hscode ? "badge-read" : "badge-write"}">${esc(it.warnings)}</span></td>
-      </tr>`
-      )
-      .join("");
-    showResultPanel(
-      job.title,
-      r.summary || job.summary,
-      `${kpis}
-      <h4>Danh sách Đơn hàng đã chốt thông tin chưa vào tờ khai/lô/xe (${(r.orders || []).length} đơn)</h4>
-      <div class="table-wrap max-h" style="margin-bottom:14px">
-        <table class="data-table"><thead><tr><th>#</th><th>Mã đơn (CMS)</th><th>Trạng thái kho</th><th>Phân loại</th><th>Mã kiện</th><th class="num">Mục chốt</th><th class="num">Thiếu HS</th><th>CSKH</th><th>Hoàn thuế</th></tr></thead><tbody>${ordRows || "<tr><td colspan='9' class='muted'>Không có đơn tồn cần kiểm tra.</td></tr>"}</tbody></table>
-      </div>
-      <h4>Chi tiết từng Mục hàng cho Phòng Doc (${(r.items || []).length} mục)</h4>
-      <div class="table-wrap max-h">
-        <table class="data-table"><thead><tr><th>#</th><th>Mã đơn</th><th>Tên hàng hóa (DocName)</th><th>Mã HS Doc</th><th class="num">SL</th><th class="num">Đơn giá</th><th>Cảnh báo</th></tr></thead><tbody>${itemRows || "<tr><td colspan='7' class='muted'>Không có mục hàng.</td></tr>"}</tbody></table>
-      </div>`,
-      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
-    );
+    state.lastPreDocData = r;
+    state.lastPreDocJob = job;
+    renderPreDocResultView();
     return;
   }
+
+  // Interactive Outlook & Pre-Doc helpers below:
 
   // Fallback for executed CMS write actions (sync-onedrive-done, clean-status9-eta, upgrade-vip-plus1)
   const s = r.summary && typeof r.summary === "object" ? r.summary : r.counts || {};
@@ -2213,46 +2387,342 @@ async function refreshAll() {
       const resp = await fetch("/static/preview_snapshot.json");
       state.previewData = await resp.json();
     } catch (_) {}
-    await Promise.all([loadHealth(), loadAutomations(), loadReports()]);
+    await Promise.all([loadHealth(), loadAutomations(), loadReports(), loadAppConfig()]);
     document.getElementById("jobs-tbody").innerHTML =
       "<tr><td colspan='5' class='muted'>Chế độ Netlify Preview không lưu lịch sử lệnh live.</td></tr>";
     return;
   }
 
   banner?.classList.add("hidden");
-  await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads(), loadIntegrationsStatus(false)]);
+  await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads(), loadIntegrationsStatus(false), loadAppConfig()]);
 }
 
-function showView(name, anchor) {
-  const viewName = VIEWS.includes(name) ? name : "home";
-  state.activeView = viewName;
-  for (const v of VIEWS) {
-    document.getElementById(`view-${v}`)?.classList.toggle("hidden", v !== viewName);
+function toggleOutlookCategory(catName) {
+  state.outlookExpandedCat = state.outlookExpandedCat === catName ? "ALL" : catName;
+  renderOutlookResultView();
+}
+
+function renderOutlookResultView() {
+  const r = state.lastOutlookData;
+  const job = state.lastOutlookJob || { title: "Lọc thư đến Outlook" };
+  if (!r) return;
+  const meta = r.metadata || {};
+  const warnHtml = r.excel_locked_warning ? `<div class="alert-banner alert-warning">${esc(r.excel_locked_warning)}</div>` : "";
+  const kpis = `
+    <div class="kpi-row">
+      <div class="kpi-box"><div class="kpi-lbl">Tổng email trong phạm vi</div><div class="kpi-val">${fmtNum(meta.total_24h || 0)}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Khác nhóm / spam đã loại</div><div class="kpi-val">${fmtNum((meta.multi_turn_excluded_count || 0) + (meta.single_excluded_count || 0))}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Email phù hợp (${esc(r.filter_source === "support_group" ? "support@" : "Inbox")})</div><div class="kpi-val green-text">${fmtNum(r.total_leads || 0)}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">File Excel 2 sheet</div><div class="kpi-val" style="font-size:14px">${esc(r.xlsx_file || "-")}</div></div>
+    </div>`;
+
+  const selectedCat = state.outlookExpandedCat || "ALL";
+  const allLeads = r.leads || [];
+  const catRows = Object.entries(r.category_counts || {})
+    .map(([k, v]) => {
+      const active = selectedCat === k ? "cat-row-active" : "";
+      const safeK = esc(k).replace(/'/g, "\\'");
+      return `<tr class="cat-row-btn ${active}" onclick="toggleOutlookCategory('${safeK}')">
+        <td><strong>${esc(k)}</strong> <span class="muted" style="font-size:11.5px">(Bấm để ${selectedCat === k ? "hiện tất cả" : "xem tiêu đề email"})</span></td>
+        <td class="num"><strong>${fmtNum(v)}</strong></td>
+      </tr>`;
+    })
+    .join("");
+
+  const filteredLeads = selectedCat && selectedCat !== "ALL"
+    ? allLeads.map((x, idx) => ({ x, idx })).filter(({ x }) => x.category === selectedCat)
+    : allLeads.map((x, idx) => ({ x, idx }));
+
+  const leadRows = filteredLeads
+    .map(({ x, idx }) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><span class="badge ${x.priority === "Cao" ? "badge-write" : "badge-dry"}">${esc(x.priority)}</span></td>
+        <td>${esc(x.category)}</td>
+        <td>${esc(x.received_time)}</td>
+        <td><strong>${esc(x.sender_name)}</strong><br/><span class="muted">${esc(x.sender_email)}</span></td>
+        <td><strong>${esc(x.subject)}</strong><br/><span class="muted">${esc(x.summary)}</span></td>
+        <td style="white-space:nowrap">
+          <div class="row-gap">
+            <button class="btn btn-primary btn-sm" type="button" onclick="openEmailReader(${idx})">Đọc nội dung</button>
+            <button class="btn btn-ghost btn-sm" type="button" onclick="openEmailInOutlook(${idx})">Mở Outlook</button>
+          </div>
+        </td>
+      </tr>`)
+    .join("");
+
+  const xlsxLink = r.xlsx_file
+    ? `<p style="margin:6px 0 12px"><a class="btn btn-ghost btn-sm" href="${esc(apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(r.xlsx_file)}`)))}" target="_blank">Tải báo cáo Excel (.xlsx 2 sheet)</a></p>`
+    : "";
+
+  const filterBadge = selectedCat && selectedCat !== "ALL"
+    ? `Đang lọc nhóm: "${selectedCat}" (${filteredLeads.length} email) · <button class="btn btn-ghost btn-sm" type="button" onclick="toggleOutlookCategory('ALL')">Hiện tất cả (${allLeads.length})</button>`
+    : `Tất cả ${allLeads.length}/${fmtNum(r.total_leads || 0)} email`;
+
+  showResultPanel(
+    job.title,
+    r.summary || job.summary,
+    `${warnHtml}${kpis}${xlsxLink}
+    <h4>Phân bổ theo 4 nhóm tiêu chí (bấm vào từng dòng để mở danh sách tiêu đề &amp; đọc mail)</h4>
+    <div class="table-wrap" style="margin-bottom:14px"><table class="data-table"><thead><tr><th>Nhóm tiêu chí</th><th class="num">Số lượng</th></tr></thead><tbody>${catRows}</tbody></table></div>
+    <div class="kd-toolbar-row"><h4 style="margin:0">Chi tiết email</h4><div style="font-size:12.5px">${filterBadge}</div></div>
+    <div class="table-wrap max-h"><table class="data-table"><thead><tr><th>#</th><th>Ưu tiên</th><th>Nhóm</th><th>Thời gian</th><th>Người gửi</th><th>Tiêu đề &amp; Tóm tắt</th><th>Thao tác đọc mail</th></tr></thead><tbody>${leadRows || "<tr><td colspan='7' class='muted'>Không có email phù hợp trong nhóm này.</td></tr>"}</tbody></table></div>`,
+    { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+  );
+}
+
+async function openEmailReader(leadIdx) {
+  const leads = state.lastOutlookData?.leads || [];
+  const item = leads[leadIdx];
+  if (!item) return;
+  state.currentEmailEntryId = item.entry_id || "";
+  document.getElementById("email-view-subject").textContent = item.subject || "(Không tiêu đề)";
+  document.getElementById("email-view-meta").textContent = `${item.sender_name} <${item.sender_email}> · ${item.received_time} · To: ${item.to_line || "-"}`;
+  document.getElementById("email-view-body").textContent = item.body_preview || item.summary || "Đang tải nội dung đầy đủ từ Outlook...";
+  const webLink = document.getElementById("btn-email-web-link");
+  if (webLink) {
+    const q = encodeURIComponent(item.subject || item.sender_email || "");
+    webLink.href = `https://outlook.office.com/mail/search/query/${q}`;
   }
+  openModal("modal-email-view");
+  if (item.entry_id && isConnectedMode()) {
+    try {
+      const res = await apiFetch("/api/outlook/email-body", {
+        method: "POST",
+        body: JSON.stringify({ entry_id: item.entry_id }),
+      });
+      if (res.ok && res.body) {
+        const atts = (res.attachments || []).length ? `\n\n[File đính kèm: ${res.attachments.join(", ")}]` : "";
+        document.getElementById("email-view-body").textContent = res.body + atts;
+      }
+    } catch (_) {}
+  }
+}
+
+async function openEmailInOutlook(leadIdx) {
+  const item = (state.lastOutlookData?.leads || [])[leadIdx];
+  if (!item?.entry_id) return toast("Email này chưa có EntryID để mở trực tiếp.", "err");
+  await openOutlookEntryById(item.entry_id);
+}
+
+async function openCurrentEmailInOutlook() {
+  if (!state.currentEmailEntryId) return toast("Thiếu EntryID email.", "err");
+  await openOutlookEntryById(state.currentEmailEntryId);
+}
+
+async function openOutlookEntryById(entryId) {
+  if (!isConnectedMode()) return toast("Cần kết nối Bridge tới máy công ty đang chạy Outlook Classic.", "err");
+  try {
+    const res = await apiFetch("/api/outlook/open-email", {
+      method: "POST",
+      body: JSON.stringify({ entry_id: entryId }),
+    });
+    toast(res.message || "Đã mở cửa sổ email trong Outlook Classic!", "ok");
+  } catch (err) {
+    toast("Không mở được trong Outlook Classic: " + err.message, "err");
+  }
+}
+
+function renderPreDocResultView() {
+  const r = state.lastPreDocData;
+  const job = state.lastPreDocJob || { title: "Pre-Doc Check CMS" };
+  if (!r) return;
+  const kpis = `
+    <div class="kpi-row">
+      <div class="kpi-box"><div class="kpi-lbl">Đơn đã chốt chưa vào TK/Lô/Xe</div><div class="kpi-val">${fmtNum(r.orders_count || 0)}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Tổng số mục hàng cần check</div><div class="kpi-val">${fmtNum(r.items_count || 0)}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Mục thiếu Mã HS Doc</div><div class="kpi-val ${r.missing_hs_count > 0 ? "red-text" : "green-text"}">${fmtNum(r.missing_hs_count || 0)}</div></div>
+      <div class="kpi-box"><div class="kpi-lbl">Đã xếp xe chưa có TK/Lô</div><div class="kpi-val amber-text">${fmtNum(r.car_no_file_orders_count || 0)} đơn</div></div>
+    </div>`;
+  const ordRows = (r.orders || [])
+    .map(
+      (o, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td><a href="${esc(o.cms_link)}" target="_blank"><strong>${esc(o.order_code)}</strong></a></td>
+      <td>${esc(o.status_name)}</td>
+      <td>${esc(o.classification)}</td>
+      <td><code>${esc(o.packages)}</code></td>
+      <td class="num"><strong>${fmtNum(o.total_item)}</strong></td>
+      <td class="num ${o.missing_hs_count > 0 ? "red-text" : ""}">${fmtNum(o.missing_hs_count)}</td>
+      <td>${esc(o.cskh)}</td>
+      <td>${o.is_tax_refund ? "<span class='badge badge-dry'>Có hoàn thuế</span>" : "-"}</td>
+    </tr>`
+    )
+    .join("");
+  const itemRows = (r.items || [])
+    .map(
+      (it, idx) => `
+    <tr>
+      <td>${idx + 1}</td>
+      <td><a href="${esc(it.cms_link)}" target="_blank"><strong>${esc(it.order_code)}</strong></a></td>
+      <td>${esc(it.doc_name || "-")}</td>
+      <td><code>${esc(it.doc_hscode || "THIẾU")}</code></td>
+      <td class="num">${fmtNum(it.qty)} ${esc(it.unit)}</td>
+      <td class="num">${it.doc_price ? fmtNum(it.doc_price) : "-"}</td>
+      <td><span class="badge ${it.doc_hscode ? "badge-read" : "badge-write"}">${esc(it.warnings)}</span></td>
+      <td>${it.product_id ? `<button class="btn btn-ghost btn-sm" type="button" onclick="openPreDocEditModal(${idx})">Sửa</button>` : "-"}</td>
+    </tr>`
+    )
+    .join("");
+  showResultPanel(
+    job.title,
+    r.summary || job.summary,
+    `${kpis}
+    <h4>Danh sách Đơn hàng đã chốt thông tin chưa vào tờ khai/lô/xe (${(r.orders || []).length} đơn)</h4>
+    <div class="table-wrap max-h" style="margin-bottom:14px">
+      <table class="data-table"><thead><tr><th>#</th><th>Mã đơn (CMS)</th><th>Trạng thái kho</th><th>Phân loại</th><th>Mã kiện</th><th class="num">Mục chốt</th><th class="num">Thiếu HS</th><th>CSKH</th><th>Hoàn thuế</th></tr></thead><tbody>${ordRows || "<tr><td colspan='9' class='muted'>Không có đơn tồn cần kiểm tra.</td></tr>"}</tbody></table>
+    </div>
+    <h4>Chi tiết từng Mục hàng cho Phòng Doc (${(r.items || []).length} mục — bấm Sửa để ghi trực tiếp lên CMS)</h4>
+    <div class="table-wrap max-h">
+      <table class="data-table"><thead><tr><th>#</th><th>Mã đơn</th><th>Tên hàng hóa (DocName)</th><th>Mã HS Doc</th><th class="num">SL</th><th class="num">Đơn giá</th><th>Cảnh báo</th><th>Sửa CMS</th></tr></thead><tbody>${itemRows || "<tr><td colspan='8' class='muted'>Không có mục hàng.</td></tr>"}</tbody></table>
+    </div>`,
+    { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+  );
+}
+
+function openPreDocEditModal(idx) {
+  const items = state.lastPreDocData?.items || [];
+  const it = items[idx];
+  if (!it) return;
+  state.editingPreDocIdx = idx;
+  document.getElementById("edit-pd-meta").textContent = `Đơn ${it.order_code} · Mục #${it.item_no} (ProductId=${it.product_id}) · CSKH: ${it.cskh || "-"}`;
+  document.getElementById("edit-pd-doc-name").value = it.doc_name || "";
+  document.getElementById("edit-pd-hscode").value = it.doc_hscode || "";
+  document.getElementById("edit-pd-unit").value = it.unit || "";
+  document.getElementById("edit-pd-country").value = it.country_code || it.country || "";
+  document.getElementById("edit-pd-status").innerHTML = "";
+  openModal("modal-predoc-edit");
+}
+
+async function submitPreDocUpdate() {
+  const idx = state.editingPreDocIdx;
+  const items = state.lastPreDocData?.items || [];
+  const it = items[idx];
+  if (!it || !it.product_id) return;
+
+  const newDoc = document.getElementById("edit-pd-doc-name").value.trim();
+  const newHs = document.getElementById("edit-pd-hscode").value.trim();
+  const newUnit = document.getElementById("edit-pd-unit").value.trim();
+  const newCountry = document.getElementById("edit-pd-country").value.trim();
+
+  const updates = {};
+  if (newDoc !== (it.doc_name || "")) updates.doc_name = newDoc;
+  if (newHs !== (it.doc_hscode || "")) updates.doc_hscode = newHs;
+  if (newUnit !== (it.unit || "")) updates.doc_unit_package = newUnit;
+  if (newCountry && newCountry !== (it.country_code || it.country || "")) updates.country_code = newCountry;
+
+  const stEl = document.getElementById("edit-pd-status");
+  if (!Object.keys(updates).length) {
+    if (stEl) stEl.innerHTML = "<span class='muted'>Chưa có thay đổi nào so với dữ liệu hiện tại trên CMS.</span>";
+    return;
+  }
+
+  const btn = document.getElementById("btn-save-predoc-cms");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang ghi lên CMS...";
+  }
+  try {
+    const res = await apiFetch("/api/actions/pre-doc-update-item", {
+      method: "POST",
+      body: JSON.stringify({
+        product_id: it.product_id,
+        order_id: it.order_id,
+        order_code: it.order_code,
+        updates,
+      }),
+    });
+    if (!res.ok) throw new Error(res.error || "Cập nhật thất bại");
+    if (updates.doc_name !== undefined) it.doc_name = updates.doc_name;
+    if (updates.doc_hscode !== undefined) it.doc_hscode = updates.doc_hscode;
+    if (updates.doc_unit_package !== undefined) it.unit = updates.doc_unit_package;
+    if (updates.country_code !== undefined) it.country_code = updates.country_code;
+
+    const warns = [];
+    if (!it.doc_hscode) warns.push("Thiếu Mã HS");
+    if (!it.doc_name) warns.push("Thiếu Tên Doc");
+    if (!it.invoice_name) warns.push("Thiếu Tên Hóa đơn");
+    it.warnings = warns.length ? warns.join(", ") : "Đủ cơ bản";
+    state.lastPreDocData.missing_hs_count = items.filter((x) => !x.doc_hscode).length;
+
+    closeModal("modal-predoc-edit");
+    renderPreDocResultView();
+    loadJobs();
+    toast(res.result?.summary || "Đã cập nhật trực tiếp lên CMS!", "ok");
+  } catch (err) {
+    if (stEl) stEl.innerHTML = `<span class="red-text">${esc(err.message)}</span>`;
+    toast("Lỗi cập nhật CMS: " + err.message, "err");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Lưu & Cập nhật lên CMS";
+    }
+  }
+}
+
+function resolveSubtabEntry(viewName, subOrSlug) {
+  const map = SUBTAB_MAP[viewName];
+  if (!map) return null;
+  if (subOrSlug) {
+    if (map[subOrSlug]) return { slug: subOrSlug, ...map[subOrSlug] };
+    const byId = Object.entries(map).find(([, v]) => v.id === subOrSlug);
+    if (byId) return { slug: byId[0], ...byId[1] };
+  }
+  const firstKey = Object.keys(map)[0];
+  return firstKey ? { slug: firstKey, ...map[firstKey] } : null;
+}
+
+function showView(name, subOrSlug) {
+  const viewName = VIEWS.includes(name) ? name : "home";
+  const subEntry = resolveSubtabEntry(viewName, subOrSlug);
+  const prevSubKey = state.activeSubtab;
+  const nextSubKey = subEntry ? `${viewName}/${subEntry.slug}` : viewName;
+
+  state.activeView = viewName;
+  state.activeSubtab = nextSubKey;
+
+  if (prevSubKey && prevSubKey !== nextSubKey) {
+    document.getElementById("result-panel")?.classList.add("hidden");
+  }
+
+  for (const v of VIEWS) {
+    const viewEl = document.getElementById(`view-${v}`);
+    const isTargetView = v === viewName;
+    viewEl?.classList.toggle("hidden", !isTargetView);
+    if (isTargetView && viewName !== "home" && subEntry) {
+      viewEl?.querySelectorAll(":scope > .panel").forEach((p) => {
+        p.classList.toggle("hidden", p.id !== subEntry.id);
+      });
+    }
+  }
+
   document.querySelectorAll(".sidebar .nav-item:not(.nav-sub)").forEach((el) => {
     el.classList.toggle("active", el.dataset.view === viewName);
   });
+  document.querySelectorAll(".sidebar .nav-item.nav-sub").forEach((el) => {
+    el.classList.toggle("active", Boolean(subEntry && el.dataset.subtab === subEntry.id));
+  });
+
   const titleEl = document.getElementById("page-title");
-  if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || "Tổng quan";
-  localStorage.setItem("erk_last_view", viewName);
-  if (!location.hash.includes("bridge=")) {
-    history.replaceState(null, "", `#/${viewName}`);
+  if (titleEl) {
+    titleEl.textContent = subEntry ? subEntry.title : VIEW_TITLES[viewName] || "Tổng quan";
+  }
+
+  const targetHash = subEntry ? `#/${viewName}/${subEntry.slug}` : `#/${viewName}`;
+  localStorage.setItem("erk_last_view", targetHash.replace(/^#\/?/, ""));
+  if (!location.hash.includes("bridge=") && location.hash !== targetHash) {
+    history.replaceState(null, "", targetHash);
   }
   document.body.classList.remove("sidebar-open");
-  if (anchor) {
-    setTimeout(() => {
-      document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 30);
-  } else {
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }
+  window.scrollTo({ top: 0, behavior: "auto" });
 }
 
 document.getElementById("sidebar")?.addEventListener("click", (ev) => {
   const item = ev.target.closest(".nav-item[data-view]");
   if (!item) return;
   ev.preventDefault();
-  showView(item.dataset.view, item.dataset.anchor || "");
+  showView(item.dataset.view, item.dataset.subtab || item.dataset.slug || "");
 });
 
 document.getElementById("btn-menu")?.addEventListener("click", () => {
@@ -2264,14 +2734,22 @@ document.getElementById("btn-refresh-all").addEventListener("click", () => {
   toast("Đã làm mới dữ liệu");
 });
 
+function navigateFromHash() {
+  const rawHash = (location.hash || "").replace(/^#\/?/, "").trim();
+  const saved = (localStorage.getItem("erk_last_view") || "").trim();
+  const route = rawHash && !rawHash.includes("bridge=") ? rawHash : saved || "home";
+  const [v, s] = route.split("/");
+  showView(VIEWS.includes(v) ? v : "home", s || "");
+}
+
+window.addEventListener("hashchange", navigateFromHash);
+
 (function initView() {
-  const hashView = (location.hash || "").replace(/^#\/?/, "").trim();
-  const savedView = localStorage.getItem("erk_last_view") || "";
-  const initialView = VIEWS.includes(hashView) ? hashView : VIEWS.includes(savedView) ? savedView : "home";
-  showView(initialView);
+  navigateFromHash();
   if (document.getElementById("qq-items-body") && !document.getElementById("qq-items-body").children.length) {
     addQuickQuoteRow({ name: "Mặt hàng mẫu 1", qty: 10, value: 50000000, currency: "VND", tax_nk_pct: 0, tax_other_pct: 0, vat_pct: 8 });
   }
+  initAuthGate();
 })();
 
 refreshAll();

@@ -733,3 +733,89 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* PHASE 2.5: AUTH GATE, SUB-TABS, IFRAME, OUTLOOK ACCORDION & MODALS */
+.auth-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.auth-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 26px 24px;
+  width: min(410px, 100%);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.auth-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.auth-card h2 {
+  margin: 0;
+  font-size: 18px;
+  color: #0f172a;
+}
+.sidebar-user {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.nav-sub.active {
+  background: #edf3fe;
+  color: #1e3a8a;
+  font-weight: 600;
+}
+.quote-iframe-wrap {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8fafc;
+  height: 76vh;
+  min-height: 580px;
+}
+.quote-iframe-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.cat-row-btn {
+  cursor: pointer;
+}
+.cat-row-btn:hover td {
+  background: #edf3fe !important;
+}
+.cat-row-active td {
+  background: #e0ecff !important;
+  font-weight: 600;
+}
+.email-body-pre {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 460px;
+  overflow-y: auto;
+}

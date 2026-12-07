@@ -4,9 +4,29 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Eureka Command Center — Điều hành CMS &amp; Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207f" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207g" />
 </head>
 <body>
+  <!-- LOGIN OVERLAY (Dùng chung tài khoản Supabase của Trang Ước tính giá) -->
+  <div class="auth-gate hidden" id="auth-gate">
+    <form class="auth-card" onsubmit="submitCommandCenterLogin(event)">
+      <div class="auth-head">
+        <div class="brand-logo">ERK</div>
+        <div>
+          <h2>Đăng nhập Eureka Command Center</h2>
+          <p class="muted" style="margin:2px 0 0;font-size:12.5px">Dùng chung tài khoản của Trang Ước tính giá 1 sổ</p>
+        </div>
+      </div>
+      <div class="card-inputs">
+        <label>Tên đăng nhập <input type="text" id="auth-username" autocomplete="username" placeholder="VD: admin hoặc tên đăng nhập của bạn" required /></label>
+        <label>Mật khẩu <input type="password" id="auth-password" autocomplete="current-password" placeholder="Nhập mật khẩu..." required /></label>
+      </div>
+      <div id="auth-error-msg" class="red-text hidden" style="font-size:12.5px;font-weight:600"></div>
+      <button class="btn btn-primary btn-block" id="auth-submit-btn" type="submit">Đăng nhập</button>
+      <button class="btn btn-ghost btn-sm btn-block hidden" id="btn-local-bypass" type="button" onclick="bypassLocalAuth()">Vào bằng phiên nội bộ (Máy công ty 127.0.0.1)</button>
+    </form>
+  </div>
+
   <div class="app-shell">
     <!-- SIDEBAR -->
     <aside class="sidebar" id="sidebar">
@@ -25,57 +45,65 @@
         </a>
 
         <div class="nav-group-title">QUẢN TRỊ PKD</div>
-        <a class="nav-item" data-view="quantri" href="#/quantri">
+        <a class="nav-item" data-view="quantri" href="#/quantri/taichinh">
           <span>Quản trị PKD</span>
           <span class="nav-badge hidden" id="badge-quantri"></span>
         </a>
-        <a class="nav-item nav-sub" data-view="quantri" data-anchor="qt-taichinh" href="#/quantri">Tài chính PKD</a>
-        <a class="nav-item nav-sub" data-view="quantri" data-anchor="qt-khachhang" href="#/quantri">Khách hàng</a>
-        <a class="nav-item nav-sub" data-view="quantri" data-anchor="qt-nhansu" href="#/quantri">Nhân sự &amp; P3</a>
-        <a class="nav-item nav-sub" data-view="quantri" data-anchor="qt-baocao" href="#/quantri">Báo cáo năm</a>
-        <a class="nav-item nav-sub" data-view="quantri" data-anchor="qt-thuvien" href="#/quantri">Thư viện quy trình</a>
+        <a class="nav-item nav-sub" data-view="quantri" data-subtab="qt-taichinh" data-slug="taichinh" href="#/quantri/taichinh">Tài chính PKD</a>
+        <a class="nav-item nav-sub" data-view="quantri" data-subtab="qt-khachhang" data-slug="khachhang" href="#/quantri/khachhang">Khách hàng</a>
+        <a class="nav-item nav-sub" data-view="quantri" data-subtab="qt-nhansu" data-slug="nhansu" href="#/quantri/nhansu">Nhân sự &amp; P3</a>
+        <a class="nav-item nav-sub" data-view="quantri" data-subtab="qt-baocao" data-slug="baocao" href="#/quantri/baocao">Báo cáo năm</a>
+        <a class="nav-item nav-sub" data-view="quantri" data-subtab="qt-thuvien" data-slug="thuvien" href="#/quantri/thuvien">Thư viện quy trình</a>
 
         <div class="nav-group-title">MARKETING</div>
-        <a class="nav-item" data-view="marketing" href="#/marketing">
+        <a class="nav-item" data-view="marketing" href="#/marketing/kenh">
           <span>Marketing &amp; Phễu Lead</span>
           <span class="nav-badge hidden" id="badge-marketing"></span>
         </a>
-        <a class="nav-item nav-sub" data-view="marketing" data-anchor="mk-kenh" href="#/marketing">Hiệu quả kênh</a>
-        <a class="nav-item nav-sub" data-view="marketing" data-anchor="mk-pheu" href="#/marketing">Phễu L0 - L1</a>
-        <a class="nav-item nav-sub" data-view="marketing" data-anchor="mk-xephang" href="#/marketing">Xếp hạng sale</a>
-        <a class="nav-item nav-sub" data-view="marketing" data-anchor="mk-p3" href="#/marketing">KPI &amp; P3 Marketing</a>
-        <a class="nav-item nav-sub" data-view="marketing" data-anchor="mk-auto" href="#/marketing">Automation</a>
+        <a class="nav-item nav-sub" data-view="marketing" data-subtab="mk-kenh" data-slug="kenh" href="#/marketing/kenh">Hiệu quả kênh</a>
+        <a class="nav-item nav-sub" data-view="marketing" data-subtab="mk-pheu" data-slug="pheu" href="#/marketing/pheu">Phễu L0 - L1</a>
+        <a class="nav-item nav-sub" data-view="marketing" data-subtab="mk-xephang" data-slug="xephang" href="#/marketing/xephang">Xếp hạng sale</a>
+        <a class="nav-item nav-sub" data-view="marketing" data-subtab="mk-p3" data-slug="p3" href="#/marketing/p3">KPI &amp; P3 Marketing</a>
+        <a class="nav-item nav-sub" data-view="marketing" data-subtab="mk-auto" data-slug="auto" href="#/marketing/auto">Automation</a>
 
         <div class="nav-group-title">KINH DOANH</div>
-        <a class="nav-item" data-view="kinhdoanh" href="#/kinhdoanh">
+        <a class="nav-item" data-view="kinhdoanh" href="#/kinhdoanh/baogia">
           <span>Kinh doanh</span>
           <span class="nav-badge hidden" id="badge-kinhdoanh"></span>
         </a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-baogia" href="#/kinhdoanh">Báo giá nhanh</a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-outlook" href="#/kinhdoanh">Lọc mail tiềm năng</a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-xnk" href="#/kinhdoanh">Tra cứu chính sách XNK</a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-predoc" href="#/kinhdoanh">Pre-Doc Check</a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-kho" href="#/kinhdoanh">Kho CMS</a>
-        <a class="nav-item nav-sub" data-view="kinhdoanh" data-anchor="kd-auto" href="#/kinhdoanh">Automation</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-baogia" data-slug="baogia" href="#/kinhdoanh/baogia">Báo giá nhanh</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-outlook" data-slug="outlook" href="#/kinhdoanh/outlook">Lọc mail support@</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-xnk" data-slug="xnk" href="#/kinhdoanh/xnk">Tra cứu chính sách XNK</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-predoc" data-slug="predoc" href="#/kinhdoanh/predoc">Pre-Doc Check</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-kho" data-slug="kho" href="#/kinhdoanh/kho">Kho CMS</a>
+        <a class="nav-item nav-sub" data-view="kinhdoanh" data-subtab="kd-auto" data-slug="auto" href="#/kinhdoanh/auto">Automation</a>
 
         <div class="nav-group-title">BRANDING</div>
-        <a class="nav-item" data-view="branding" href="#/branding">
+        <a class="nav-item" data-view="branding" href="#/branding/notes">
           <span>Branding</span>
           <span class="nav-badge hidden" id="badge-branding"></span>
         </a>
-        <a class="nav-item nav-sub" data-view="branding" data-anchor="br-notes" href="#/branding">Nhật ký ngày</a>
-        <a class="nav-item nav-sub" data-view="branding" data-anchor="br-auto" href="#/branding">Automation</a>
+        <a class="nav-item nav-sub" data-view="branding" data-subtab="br-notes" data-slug="notes" href="#/branding/notes">Nhật ký ngày</a>
+        <a class="nav-item nav-sub" data-view="branding" data-subtab="br-auto" data-slug="auto" href="#/branding/auto">Automation</a>
 
         <div class="nav-group-title">HỆ THỐNG</div>
-        <a class="nav-item" data-view="hethong" href="#/hethong">
+        <a class="nav-item" data-view="hethong" href="#/hethong/reports">
           <span>Hệ thống</span>
           <span class="nav-badge hidden" id="badge-hethong"></span>
         </a>
-        <a class="nav-item nav-sub" data-view="hethong" data-anchor="ht-reports" href="#/hethong">Kho file báo cáo</a>
-        <a class="nav-item nav-sub" data-view="hethong" data-anchor="ht-jobs" href="#/hethong">Nhật ký lệnh</a>
-        <a class="nav-item nav-sub" data-view="hethong" data-anchor="ht-auto" href="#/hethong">Automation khác</a>
-        <a class="nav-item nav-sub" data-view="hethong" data-anchor="ht-connect" href="#/hethong">Kết nối</a>
+        <a class="nav-item nav-sub" data-view="hethong" data-subtab="ht-reports" data-slug="reports" href="#/hethong/reports">Kho file báo cáo</a>
+        <a class="nav-item nav-sub" data-view="hethong" data-subtab="ht-jobs" data-slug="jobs" href="#/hethong/jobs">Nhật ký lệnh</a>
+        <a class="nav-item nav-sub" data-view="hethong" data-subtab="ht-auto" data-slug="auto" href="#/hethong/auto">Automation khác</a>
+        <a class="nav-item nav-sub" data-view="hethong" data-subtab="ht-connect" data-slug="connect" href="#/hethong/connect">Kết nối</a>
       </nav>
+
+      <div class="sidebar-user hidden" id="sidebar-user-bar">
+        <div>
+          <div class="muted" style="font-size:11px">Tài khoản</div>
+          <strong id="sidebar-user-name">-</strong>
+        </div>
+        <button class="btn btn-ghost btn-sm" type="button" onclick="logoutCommandCenter()">Thoát</button>
+      </div>
     </aside>
 
     <!-- MAIN COLUMN -->
@@ -390,184 +418,222 @@
           <div class="panel" id="kd-baogia">
             <div class="panel-head">
               <div>
-                <h2>Báo giá nhanh (LCL / FCL)</h2>
-                <p class="muted">Tính cước gom cont 4 hạng VIP vs Linh hoạt, phí ủy thác, phí rủi ro, thuế NK/VAT và giá trị xuất hóa đơn theo quy chuẩn Phòng Kinh doanh.</p>
+                <h2>Báo giá &amp; Ước tính giá 1 sổ</h2>
+                <p class="muted">Nối trực tiếp trang <strong>Ước tính giá 1 sổ (Netlify)</strong> dùng chung tài khoản đăng nhập, hoặc tính nhanh trực tiếp qua Python.</p>
               </div>
-              <div class="row-gap">
-                <span class="badge badge-read">CHỈ ĐỌC</span>
-                <span class="engine-tag">Python trực tiếp</span>
-              </div>
-            </div>
-
-            <div class="kd-toolbar-row">
-              <div class="tabs" id="qq-type-tabs">
-                <button class="tab active" type="button" data-qtype="LCL" onclick="switchQuickQuoteType('LCL')">LCL (Gom Cont)</button>
-                <button class="tab" type="button" data-qtype="FCL" onclick="switchQuickQuoteType('FCL')">FCL (Nguyên Cont)</button>
-              </div>
-              <div class="row-gap">
-                <label class="inline-label">Tỷ giá USD <input type="number" id="qq-rate-usd" value="26500" style="width:96px" /></label>
-                <label class="inline-label">Tỷ giá RMB <input type="number" id="qq-rate-rmb" value="3975" style="width:86px" /></label>
+              <div class="tabs" id="baogia-mode-tabs">
+                <button class="tab active" type="button" data-bgtab="iframe" onclick="switchBaoGiaTab('iframe')">Trang Ước tính giá (Netlify)</button>
+                <button class="tab" type="button" data-bgtab="python" onclick="switchBaoGiaTab('python')">Tính nhanh Python</button>
               </div>
             </div>
 
-            <div id="qq-lcl-box">
-              <div class="card-inputs three-col">
-                <label>Kho TQ nhận hàng
-                  <select id="qq-kho-tq">
-                    <option value="Bằng Tường">Bằng Tường</option>
-                    <option value="Quảng Châu">Quảng Châu</option>
-                  </select>
-                </label>
-                <label>Kho VN giao hàng
-                  <select id="qq-kho-vn">
-                    <option value="Hà Nội">Hà Nội</option>
-                    <option value="Hồ Chí Minh">Hồ Chí Minh</option>
-                  </select>
-                </label>
-                <label>Hạng VIP khách hàng
-                  <select id="qq-vip">
-                    <option value="BASIC">VIP BASIC</option>
-                    <option value="PRO">VIP PRO</option>
-                    <option value="PREMIUM">VIP PREMIUM</option>
-                    <option value="ELITE">VIP ELITE</option>
-                  </select>
-                </label>
+            <div id="bg-pane-iframe">
+              <div class="kd-toolbar-row">
+                <div class="row-gap" style="flex:1;min-width:260px">
+                  <input type="text" id="in-quote-site-url" placeholder="Dán URL Netlify trang Ước tính giá 1 sổ (VD: https://xxxx.netlify.app)" style="flex:1;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+                  <button class="btn btn-primary btn-sm" type="button" onclick="saveQuotationUrl()">Lưu &amp; Tải trang</button>
+                </div>
+                <div class="row-gap">
+                  <button class="btn btn-ghost btn-sm" type="button" onclick="reloadQuoteIframe()">Tải lại khung</button>
+                  <a class="btn btn-ghost btn-sm hidden" id="btn-open-quote-tab" href="#" target="_blank" rel="noopener">Mở toàn màn hình</a>
+                </div>
               </div>
-              <div class="card-inputs three-col">
-                <label>Cân nặng thực (kg) <input type="number" id="qq-kg" value="100" step="0.01" min="0" /></label>
-                <label>Thể tích thực (m³) <input type="number" id="qq-cbm" value="0.8" step="0.001" min="0" /></label>
-                <label>Đã thanh toán NCC (VND) <input type="number" id="qq-supplier-pay" value="0" min="0" /></label>
-              </div>
-              <div class="card-inputs four-col">
-                <label>Phí VC QT phát sinh (VND) <input type="number" id="qq-phi-vc-tq" value="0" min="0" /></label>
-                <label>Phí khác tại TQ (VND) <input type="number" id="qq-phi-khac-tq" value="0" min="0" /></label>
-                <label>Phí khác tại VN (VND) <input type="number" id="qq-phi-khac-vn" value="0" min="0" /></label>
-                <label>Chiết khấu cước (VND) <input type="number" id="qq-chiet-khau" value="0" min="0" /></label>
+              <div class="alert-banner alert-warning hidden" id="quote-iframe-empty">Chưa cấu hình URL Netlify của trang <strong>Ước tính giá 1 sổ</strong>. Dán link Netlify vào ô phía trên rồi bấm <strong>Lưu &amp; Tải trang</strong> (nếu trước đây trang kia từng chặn iframe, hãy deploy lại thư mục <code>website/</code> với file <code>_headers</code> vừa cập nhật).</div>
+              <div class="quote-iframe-wrap hidden" id="quote-iframe-wrap">
+                <iframe id="quote-site-iframe" title="Trang Ước tính giá 1 sổ"></iframe>
               </div>
             </div>
 
-            <div id="qq-fcl-box" class="hidden">
-              <div class="card-inputs three-col">
-                <label>Phí nội địa TQ (VND) <input type="number" id="qq-fcl-nd-tq" value="0" min="0" /></label>
-                <label>Phí nội địa VN (VND) <input type="number" id="qq-fcl-nd-vn" value="0" min="0" /></label>
-                <label>Phí ủy thác (VND) <input type="number" id="qq-fcl-ut" value="2000000" min="0" /></label>
+            <div id="bg-pane-python" class="hidden">
+              <div class="kd-toolbar-row">
+                <div class="tabs" id="qq-type-tabs">
+                  <button class="tab active" type="button" data-qtype="LCL" onclick="switchQuickQuoteType('LCL')">LCL (Gom Cont)</button>
+                  <button class="tab" type="button" data-qtype="FCL" onclick="switchQuickQuoteType('FCL')">FCL (Nguyên Cont)</button>
+                </div>
+                <div class="row-gap">
+                  <label class="inline-label">Tỷ giá USD <input type="number" id="qq-rate-usd" value="26500" style="width:96px" /></label>
+                  <label class="inline-label">Tỷ giá RMB <input type="number" id="qq-rate-rmb" value="3975" style="width:86px" /></label>
+                </div>
               </div>
-              <div class="card-inputs two-col">
-                <label>Phí Quốc tế + VC QT (VND) <input type="number" id="qq-fcl-qt" value="0" min="0" /></label>
-                <label>Phí VC nội địa VN (VND) <input type="number" id="qq-fcl-vc-vn" value="0" min="0" /></label>
-              </div>
-            </div>
 
-            <div class="table-wrap" style="margin-top:8px">
-              <table class="quote-items-table">
-                <thead>
-                  <tr>
-                    <th style="width:42px">#</th>
-                    <th>Tên mặt hàng</th>
-                    <th style="width:82px">Số lượng</th>
-                    <th style="width:130px">Trị giá hàng</th>
-                    <th style="width:78px">Tiền tệ</th>
-                    <th style="width:74px">NK (%)</th>
-                    <th style="width:78px">Khác (%)</th>
-                    <th style="width:74px">VAT (%)</th>
-                    <th style="width:52px">Xóa</th>
-                  </tr>
-                </thead>
-                <tbody id="qq-items-body"></tbody>
-              </table>
-            </div>
-            <div class="kd-toolbar-row" style="margin-top:10px;margin-bottom:0">
-              <button class="btn btn-ghost btn-sm" type="button" onclick="addQuickQuoteRow()">+ Thêm mặt hàng</button>
-              <button class="btn btn-primary" type="button" onclick="runReadAction('quick-quote')">Tính báo giá ngay</button>
+              <div id="qq-lcl-box">
+                <div class="card-inputs three-col">
+                  <label>Kho TQ nhận hàng
+                    <select id="qq-kho-tq">
+                      <option value="Bằng Tường">Bằng Tường</option>
+                      <option value="Quảng Châu">Quảng Châu</option>
+                    </select>
+                  </label>
+                  <label>Kho VN giao hàng
+                    <select id="qq-kho-vn">
+                      <option value="Hà Nội">Hà Nội</option>
+                      <option value="Hồ Chí Minh">Hồ Chí Minh</option>
+                    </select>
+                  </label>
+                  <label>Hạng VIP khách hàng
+                    <select id="qq-vip">
+                      <option value="BASIC">VIP BASIC</option>
+                      <option value="PRO">VIP PRO</option>
+                      <option value="PREMIUM">VIP PREMIUM</option>
+                      <option value="ELITE">VIP ELITE</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="card-inputs three-col">
+                  <label>Cân nặng thực (kg) <input type="number" id="qq-kg" value="100" step="0.01" min="0" /></label>
+                  <label>Thể tích thực (m³) <input type="number" id="qq-cbm" value="0.8" step="0.001" min="0" /></label>
+                  <label>Đã thanh toán NCC (VND) <input type="number" id="qq-supplier-pay" value="0" min="0" /></label>
+                </div>
+                <div class="card-inputs four-col">
+                  <label>Phí VC QT phát sinh (VND) <input type="number" id="qq-phi-vc-tq" value="0" min="0" /></label>
+                  <label>Phí khác tại TQ (VND) <input type="number" id="qq-phi-khac-tq" value="0" min="0" /></label>
+                  <label>Phí khác tại VN (VND) <input type="number" id="qq-phi-khac-vn" value="0" min="0" /></label>
+                  <label>Chiết khấu cước (VND) <input type="number" id="qq-chiet-khau" value="0" min="0" /></label>
+                </div>
+              </div>
+
+              <div id="qq-fcl-box" class="hidden">
+                <div class="card-inputs three-col">
+                  <label>Phí nội địa TQ (VND) <input type="number" id="qq-fcl-nd-tq" value="0" min="0" /></label>
+                  <label>Phí nội địa VN (VND) <input type="number" id="qq-fcl-nd-vn" value="0" min="0" /></label>
+                  <label>Phí ủy thác (VND) <input type="number" id="qq-fcl-ut" value="2000000" min="0" /></label>
+                </div>
+                <div class="card-inputs two-col">
+                  <label>Phí Quốc tế + VC QT (VND) <input type="number" id="qq-fcl-qt" value="0" min="0" /></label>
+                  <label>Phí VC nội địa VN (VND) <input type="number" id="qq-fcl-vc-vn" value="0" min="0" /></label>
+                </div>
+              </div>
+
+              <div class="table-wrap" style="margin-top:8px">
+                <table class="quote-items-table">
+                  <thead>
+                    <tr>
+                      <th style="width:42px">#</th>
+                      <th>Tên mặt hàng</th>
+                      <th style="width:82px">Số lượng</th>
+                      <th style="width:130px">Trị giá hàng</th>
+                      <th style="width:78px">Tiền tệ</th>
+                      <th style="width:74px">NK (%)</th>
+                      <th style="width:78px">Khác (%)</th>
+                      <th style="width:74px">VAT (%)</th>
+                      <th style="width:52px">Xóa</th>
+                    </tr>
+                  </thead>
+                  <tbody id="qq-items-body"></tbody>
+                </table>
+              </div>
+              <div class="kd-toolbar-row" style="margin-top:10px;margin-bottom:0">
+                <button class="btn btn-ghost btn-sm" type="button" onclick="addQuickQuoteRow()">+ Thêm mặt hàng</button>
+                <button class="btn btn-primary" type="button" onclick="runReadAction('quick-quote')">Tính báo giá ngay</button>
+              </div>
             </div>
           </div>
 
-          <div class="actions-grid three-col" style="margin-bottom:16px">
-            <div class="action-card read-card" id="kd-outlook">
-              <div class="card-top">
+          <div class="panel" id="kd-outlook">
+            <div class="panel-head">
+              <div>
+                <h2>Lọc thư đến group support@erktransport.com (Outlook)</h2>
+                <p class="muted">Quét Outlook Classic COM MAPI (không làm đổi trạng thái Đã đọc), phân 4 nhóm chuyên biệt (loại bỏ hội thảo/spam) và hỗ trợ bấm mở từng nhóm để đọc hoặc mở trực tiếp trên Outlook.</p>
+              </div>
+              <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
                 <span class="engine-tag" id="kd-outlook-badge">Python Outlook COM</span>
               </div>
-              <h3>Lọc mail tiềm năng (Outlook)</h3>
-              <p>Quét hộp thư Outlook Classic (không làm đổi trạng thái Đã đọc), lọc theo 5 tiêu chí và xuất Excel 2 sheet + CSV.</p>
-              <div class="card-inputs">
-                <label>Tài khoản Outlook <input type="text" id="in-outlook-account" value="thuyn@erktransport.com" /></label>
-                <div class="two-col" style="display:grid;gap:8px;">
-                  <label>Chế độ quét
-                    <select id="in-outlook-mode">
-                      <option value="weekly">Theo số ngày gần nhất</option>
-                      <option value="all">Toàn bộ Inbox</option>
-                    </select>
-                  </label>
-                  <label>Số ngày <input type="number" id="in-outlook-days" value="7" min="1" max="365" /></label>
-                </div>
-                <label class="checkbox-lbl"><input type="checkbox" id="in-outlook-merge" checked /> Gộp tích lũy vào Excel tổng hợp 2 sheet</label>
-              </div>
-              <div class="row-gap" style="margin-top:auto">
-                <button class="btn btn-ghost btn-sm" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra Outlook</button>
-                <button class="btn btn-primary" style="flex:1" type="button" onclick="runReadAction('outlook-leads')">Quét mail tiềm năng</button>
-              </div>
             </div>
+            <div class="card-inputs three-col">
+              <label>Nguồn lọc thư đến
+                <select id="in-outlook-source">
+                  <option value="support_group">Chỉ thư gửi group support@erktransport.com</option>
+                  <option value="all_inbox">Toàn bộ Hộp thư đến</option>
+                </select>
+              </label>
+              <label>Tài khoản Outlook <input type="text" id="in-outlook-account" value="thuyn@erktransport.com" /></label>
+              <label>Chế độ quét
+                <select id="in-outlook-mode">
+                  <option value="weekly">Theo số ngày gần nhất</option>
+                  <option value="all">Toàn bộ Inbox</option>
+                </select>
+              </label>
+            </div>
+            <div class="card-inputs two-col">
+              <label>Số ngày gần nhất <input type="number" id="in-outlook-days" value="7" min="1" max="365" /></label>
+              <label class="checkbox-lbl"><input type="checkbox" id="in-outlook-merge" checked /> Gộp tích lũy vào Excel tổng hợp 2 sheet</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-ghost" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra Outlook</button>
+              <button class="btn btn-primary" type="button" onclick="runReadAction('outlook-leads')">Quét thư đến ngay</button>
+            </div>
+          </div>
 
-            <div class="action-card read-card" id="kd-xnk">
-              <div class="card-top">
+          <div class="panel" id="kd-xnk">
+            <div class="panel-head">
+              <div>
+                <h2>Tra cứu chính sách XNK &amp; Mã HS</h2>
+                <p class="muted">Tra nhanh biểu thuế VN 2026 (MFN, VAT, ACFTA), cảnh báo rủi ro QCVN/TCVN, hoàn thuế &amp; lưỡng dụng Trung Quốc hoặc hỏi sâu Google NotebookLM.</p>
+              </div>
+              <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
                 <span class="engine-tag" id="kd-nlm-badge">Python XNK / NLM</span>
               </div>
-              <h3>Tra cứu chính sách XNK &amp; Mã HS</h3>
-              <p>Tra nhanh biểu thuế VN 2026 (MFN, VAT, ACFTA), cảnh báo rủi ro QCVN/TCVN, hoàn thuế &amp; lưỡng dụng TQ hoặc hỏi NotebookLM.</p>
-              <div class="card-inputs">
-                <label>Nguồn tra cứu
-                  <select id="in-xnk-mode" onchange="onXnkModeChange()">
-                    <option value="local">Kho dữ liệu nội bộ (Python nhanh)</option>
-                    <option value="notebooklm">Hỏi Sổ tay Google NotebookLM</option>
+            </div>
+            <div class="card-inputs">
+              <label>Nguồn tra cứu
+                <select id="in-xnk-mode" onchange="onXnkModeChange()">
+                  <option value="local">Kho dữ liệu nội bộ (Python nhanh, không cần đăng nhập Google)</option>
+                  <option value="notebooklm">Hỏi Sổ tay Google NotebookLM (nlm CLI)</option>
+                </select>
+              </label>
+              <div id="xnk-local-box" class="card-inputs two-col" style="margin:0">
+                <label>Tên hàng hóa hoặc Mã HS <input type="text" id="in-xnk-query" placeholder="VD: máy sấy tóc, 85163100, 85076000..." /></label>
+                <label>Phạm vi
+                  <select id="in-xnk-scope">
+                    <option value="all">Cả Biểu thuế VN &amp; Chính sách XK TQ</option>
+                    <option value="vn_hs">Chỉ Biểu thuế &amp; Rủi ro QCVN VN</option>
+                    <option value="cn_export">Chỉ Chính sách Xuất khẩu Trung Quốc 2026</option>
                   </select>
                 </label>
-                <div id="xnk-local-box" class="card-inputs" style="margin:0">
-                  <label>Tên hàng hóa hoặc Mã HS <input type="text" id="in-xnk-query" placeholder="VD: máy sấy tóc, 85163100..." /></label>
-                  <label>Phạm vi
-                    <select id="in-xnk-scope">
-                      <option value="all">Cả Biểu thuế VN &amp; Chính sách XK TQ</option>
-                      <option value="vn_hs">Chỉ Biểu thuế &amp; Rủi ro QCVN VN</option>
-                      <option value="cn_export">Chỉ Chính sách Xuất khẩu Trung Quốc 2026</option>
-                    </select>
-                  </label>
-                </div>
-                <div id="xnk-nlm-box" class="card-inputs hidden" style="margin:0">
-                  <label>Chọn Sổ tay NotebookLM
-                    <select id="in-xnk-notebook">
-                      <option value="hs_vn">Hướng Dẫn Tra Mã HS Code (87 nguồn)</option>
-                      <option value="cn_export">Hàng kiểm soát chặt XK Trung Quốc 2026 (26 nguồn)</option>
-                      <option value="specialized">Thủ tục hồ sơ kiểm soát chuyên ngành (52 nguồn)</option>
-                      <option value="risk_2026">Cẩm nang hàng rủi ro từ 1/7/2026 (21 nguồn)</option>
-                    </select>
-                  </label>
-                  <label>Câu hỏi tra cứu <input type="text" id="in-xnk-question" placeholder="VD: Mặt hàng pin lithium XK từ TQ 2026 cần giấy phép gì?" /></label>
-                </div>
               </div>
-              <div class="row-gap" style="margin-top:auto">
-                <button class="btn btn-ghost btn-sm" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra NLM</button>
-                <button class="btn btn-primary" style="flex:1" type="button" onclick="runReadAction('xnk-lookup')">Tra cứu ngay</button>
+              <div id="xnk-nlm-box" class="card-inputs hidden" style="margin:0">
+                <label>Chọn Sổ tay NotebookLM
+                  <select id="in-xnk-notebook">
+                    <option value="hs_vn">Hướng Dẫn Tra Mã HS Code (87 nguồn)</option>
+                    <option value="cn_export">Hàng kiểm soát chặt XK Trung Quốc 2026 (26 nguồn)</option>
+                    <option value="specialized">Thủ tục hồ sơ kiểm soát chuyên ngành (52 nguồn)</option>
+                    <option value="risk_2026">Cẩm nang hàng rủi ro từ 1/7/2026 (21 nguồn)</option>
+                  </select>
+                </label>
+                <label>Câu hỏi tra cứu <input type="text" id="in-xnk-question" placeholder="VD: Mặt hàng pin lithium XK từ TQ 2026 cần giấy phép gì?" /></label>
               </div>
             </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-amber" type="button" onclick="triggerNlmLogin()">Đăng nhập NotebookLM (nlm login)</button>
+              <button class="btn btn-ghost" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra NLM</button>
+              <button class="btn btn-primary" type="button" onclick="runReadAction('xnk-lookup')">Tra cứu ngay</button>
+            </div>
+          </div>
 
-            <div class="action-card read-card" id="kd-predoc">
-              <div class="card-top">
-                <span class="badge badge-read">CHỈ ĐỌC</span>
+          <div class="panel" id="kd-predoc">
+            <div class="panel-head">
+              <div>
+                <h2>Pre-Doc Check CMS</h2>
+                <p class="muted">Thống kê mục hàng đã <strong>CHỐT THÔNG TIN</strong> trong đơn nhưng chưa nằm trong tờ khai, lô hàng hay xe hàng nào để Phòng Doc kiểm tra trước và sửa đồng bộ trực tiếp về CMS.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">ĐỌC &amp; SỬA TỪNG MỤC</span>
                 <span class="engine-tag">Python CMS trực tiếp</span>
               </div>
-              <h3>Pre-Doc Check CMS</h3>
-              <p>Thống kê mục hàng đã <strong>CHỐT THÔNG TIN</strong> trong đơn nhưng chưa nằm trong tờ khai, lô hàng hay xe hàng nào để Phòng Doc kiểm tra trước.</p>
-              <div class="card-inputs">
-                <label>Phạm vi trạng thái kho
-                  <select id="in-predoc-scope">
-                    <option value="china_pending">Kho TQ &amp; Chờ đóng hàng (Trạng thái 0 - 6)</option>
-                    <option value="before_export">Tất cả trước xuất khẩu (Trạng thái 0 - 7)</option>
-                  </select>
-                </label>
-                <label class="checkbox-lbl"><input type="checkbox" id="in-predoc-inc-car" /> Bao gồm đơn đã xếp xe nhưng chưa có tờ khai/lô hàng</label>
-              </div>
-              <button class="btn btn-primary btn-block" type="button" onclick="runReadAction('pre-doc-check')">Quét Pre-Doc Check CMS</button>
+            </div>
+            <div class="card-inputs two-col">
+              <label>Phạm vi trạng thái kho
+                <select id="in-predoc-scope">
+                  <option value="china_pending">Kho TQ &amp; Chờ đóng hàng (Trạng thái 0 - 6)</option>
+                  <option value="before_export">Tất cả trước xuất khẩu (Trạng thái 0 - 7)</option>
+                </select>
+              </label>
+              <label class="checkbox-lbl"><input type="checkbox" id="in-predoc-inc-car" /> Bao gồm đơn đã xếp xe nhưng chưa có tờ khai/lô hàng</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('pre-doc-check')">Quét Pre-Doc Check CMS</button>
             </div>
           </div>
 
@@ -782,6 +848,7 @@
             <div class="row-gap">
               <button class="btn btn-primary" onclick="openBridgeModal()">Cấu hình Bridge</button>
               <button class="btn btn-amber" onclick="document.getElementById('btn-open-cookie').click()">Cập nhật Cookie CMS</button>
+              <button class="btn btn-amber" type="button" onclick="triggerNlmLogin()">Đăng nhập NotebookLM</button>
               <button class="btn btn-ghost" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra kết nối phụ trợ</button>
             </div>
           </div>
@@ -874,8 +941,57 @@
     </div>
   </div>
 
+  <!-- MODAL: PRE-DOC INLINE EDIT -> CMS -->
+  <div class="modal-backdrop hidden" id="modal-predoc-edit">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Sửa thông tin mục hàng &amp; Cập nhật CMS</h3>
+        <button class="btn-icon" onclick="closeModal('modal-predoc-edit')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted" id="edit-pd-meta">-</p>
+        <div class="card-inputs">
+          <label>Tên hàng hóa chuẩn Doc (<code>DocName</code>)
+            <textarea id="edit-pd-doc-name" rows="3"></textarea>
+          </label>
+          <div class="two-col" style="display:grid;gap:8px;">
+            <label>Mã HS Doc (<code>DocHscode</code>) <input type="text" id="edit-pd-hscode" placeholder="VD: 85163100" /></label>
+            <label>Đơn vị tính (<code>DocUnitPackage</code>) <input type="text" id="edit-pd-unit" placeholder="VD: PCE, SET, KG" /></label>
+          </div>
+          <label>Mã nước / Xuất xứ (<code>CountryCode</code>) <input type="text" id="edit-pd-country" placeholder="VD: CN hoặc CHINA" /></label>
+        </div>
+        <div id="edit-pd-status" class="mt-2"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" onclick="closeModal('modal-predoc-edit')">Đóng</button>
+        <button class="btn btn-danger" id="btn-save-predoc-cms" type="button" onclick="submitPreDocUpdate()">Lưu &amp; Cập nhật lên CMS</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: OUTLOOK EMAIL READER -->
+  <div class="modal-backdrop hidden" id="modal-email-view">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="email-view-subject">Nội dung email</h3>
+          <div class="muted" id="email-view-meta"></div>
+        </div>
+        <button class="btn-icon" onclick="closeModal('modal-email-view')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="email-body-pre" id="email-view-body">Đang tải nội dung email...</div>
+      </div>
+      <div class="modal-foot">
+        <a class="btn btn-ghost" id="btn-email-web-link" href="https://outlook.office.com/mail/" target="_blank" rel="noopener">Tìm trên Outlook Web</a>
+        <button class="btn btn-primary" id="btn-email-open-outlook" type="button" onclick="openCurrentEmailInOutlook()">Mở trực tiếp trên Outlook Classic</button>
+        <button class="btn btn-ghost" onclick="closeModal('modal-email-view')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207f"></script>
+  <script src="/static/app.js?v=20261207g"></script>
 </body>
 </html>
