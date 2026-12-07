@@ -803,6 +803,52 @@ async function triggerNlmLogin() {
   }
 }
 
+function openNlmCookieModal() {
+  if (!isConnectedMode()) {
+    return toast("Cần kết nối Bridge về máy công ty trước khi cập nhật Cookie NotebookLM.", "err");
+  }
+  const inp = document.getElementById("nlm-cookie-input");
+  const st = document.getElementById("nlm-cookie-status");
+  if (inp) inp.value = "";
+  if (st) st.innerHTML = "";
+  openModal("modal-nlm-cookie");
+}
+
+async function submitNlmCookie() {
+  const inp = document.getElementById("nlm-cookie-input");
+  const st = document.getElementById("nlm-cookie-status");
+  const btn = document.getElementById("btn-save-nlm-cookie");
+  const raw = (inp?.value || "").trim();
+  if (!raw) {
+    if (st) st.innerHTML = "<span class='red-text'>Vui lòng dán chuỗi Cookie hoặc Copy as cURL từ notebooklm.google.com.</span>";
+    return;
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Đang xác thực Cookie...";
+  }
+  if (st) st.innerHTML = "<span class='muted'>Đang nạp cookie vào nlm CLI và kiểm tra kết nối Google NotebookLM...</span>";
+  try {
+    const res = await apiFetch("/api/integrations/nlm-cookie", {
+      method: "POST",
+      body: JSON.stringify({ cookie: raw }),
+    });
+    if (!res.ok) throw new Error(res.error || "Cookie không hợp lệ.");
+    if (st) st.innerHTML = `<span class="green-text"><strong>Thành công:</strong> ${esc(res.message || "Đã xác thực NotebookLM")}</span>`;
+    toast(res.message || "Đã lưu & xác thực cookie NotebookLM!", "ok");
+    await loadIntegrationsStatus(true);
+    setTimeout(() => closeModal("modal-nlm-cookie"), 700);
+  } catch (err) {
+    if (st) st.innerHTML = `<span class="red-text">${esc(err.message)}</span>`;
+    toast("Lỗi Cookie NLM: " + err.message, "err");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Lưu & Xác thực Cookie NLM";
+    }
+  }
+}
+
 /* ---------------- SUPABASE SHARED AUTH ---------------- */
 function getStoredAuthUser() {
   const raw = localStorage.getItem("eureka_logged_in_user") || sessionStorage.getItem("eureka_logged_in_user");
@@ -1291,6 +1337,34 @@ async function runReadAction(actionId) {
       include_has_car_no_file: Boolean(document.getElementById("in-predoc-inc-car")?.checked),
     };
     showResultPanel("Đang quét Pre-Doc Check trên CMS...", "Đang đối chiếu đơn đã chốt thông tin chưa vào tờ khai/lô/xe...", "<p>Đang gọi CMS API và tải danh mục từng mục hàng cho Phòng Doc...</p>");
+  } else if (actionId === "marketing-channels") {
+    payload = {
+      month: Number(document.getElementById("in-mk-ch-month").value || 11),
+      year: Number(document.getElementById("in-mk-ch-year").value || 2026),
+    };
+    showResultPanel("Đang tổng hợp Hiệu quả kênh Marketing...", "Đang kết nối Meta Graph API, CMS Contact & Excel 2026...", "<p>Đang tải số liệu Facebook Live, Zalo CMS và báo cáo kênh...</p>");
+  } else if (actionId === "marketing-funnel") {
+    payload = {
+      from_date: document.getElementById("in-mk-fn-from").value.trim(),
+      to_date: document.getElementById("in-mk-fn-to").value.trim(),
+      channel: document.getElementById("in-mk-fn-channel").value || "ALL",
+      sale: document.getElementById("in-mk-fn-sale").value.trim(),
+      force_refresh: Boolean(document.getElementById("in-mk-fn-refresh")?.checked),
+    };
+    showResultPanel("Đang phân tích Phễu Contact L0 -> L1...", "Đang đối chiếu Contact RAW (L0) và Tài khoản chính thức (L1) trên CMS...", "<p>Vui lòng đợi vài giây...</p>");
+  } else if (actionId === "marketing-sale-ranking") {
+    payload = {
+      from_date: document.getElementById("in-mk-rk-from").value.trim(),
+      to_date: document.getElementById("in-mk-rk-to").value.trim(),
+      min_l0: Number(document.getElementById("in-mk-rk-min").value || 1),
+      force_refresh: Boolean(document.getElementById("in-mk-rk-refresh")?.checked),
+    };
+    showResultPanel("Đang xếp hạng Sale chốt từ L0...", "Đang tính tỷ lệ L0 -> L1 và tốc độ chuyển đổi từng Sale trên CMS...", "<p>Vui lòng đợi vài giây...</p>");
+  } else if (actionId === "marketing-p3") {
+    payload = {
+      month: Number(document.getElementById("in-mk-p3-month").value || 10),
+    };
+    showResultPanel("Đang đọc Bảng đánh giá P3 Marketing...", "Đang đọc file OneDrive của Hằng, Linh, Hương...", "<p>Đang tổng hợp điểm khởi điểm 100đ, điểm trừ, điểm cộng và xếp loại...</p>");
   }
 
   try {
@@ -1794,6 +1868,257 @@ function renderDirectActionResult(actionId, r, job) {
     state.lastPreDocData = r;
     state.lastPreDocJob = job;
     renderPreDocResultView();
+    return;
+  }
+
+  // CHẶNG 3 RENDERERS (Marketing & Phễu Lead)
+  if (actionId === "marketing-channels") {
+    const ml = r.meta_live || {};
+    const fbLiveVal = ml.ok ? `${fmtNum(ml.followers)} followers` : "Lỗi / Chưa kết nối";
+    const fbLiveSub = ml.ok
+      ? `${esc(ml.page_name || "Eureka")} · ${fmtNum(ml.page_views)} views · ${fmtNum(ml.engagements)} tương tác`
+      : esc(ml.error || "Kiểm tra META_ACCESS_TOKEN");
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Facebook Fanpage (Meta API Live)</div><div class="kpi-val">${fbLiveVal}</div><div class="muted">${fbLiveSub}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng Contact L0 CMS (T${esc(r.month)}/${esc(r.year)})</div><div class="kpi-val">${fmtNum(r.total_l0 || 0)}</div><div class="muted">${esc(r.from_date)} - ${esc(r.to_date)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đã chuyển L1 (Trong tháng)</div><div class="kpi-val green-text">${fmtNum(r.total_l1 || 0)} (${r.overall_conv_pct || 0}%)</div><div class="muted">Đã lên đơn L2: ${fmtNum(r.total_l2 || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Zalo Marketing (CMS)</div><div class="kpi-val">${fmtNum(r.zalo_cms_total || 0)}</div><div class="muted">Bản ghi trên module /ZaloMarketing</div></div>
+      </div>`;
+
+    const chRows = (r.channels || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.channel)}</strong></td>
+        <td><span class="badge ${x.data_source.includes("Live") ? "badge-read" : "badge-dry"}">${esc(x.data_source)}</span></td>
+        <td class="num"><strong>${fmtNum(x.l0_count)}</strong></td>
+        <td class="num"><strong>${fmtNum(x.l1_count)}</strong></td>
+        <td class="num">${x.conv_rate_pct}%</td>
+        <td class="num">${fmtNum(x.l2_count)}</td>
+        <td class="num">${x.avg_days_to_l1 !== null && x.avg_days_to_l1 !== undefined ? `${x.avg_days_to_l1} ngày` : "-"}</td>
+        <td>${esc(x.platform_summary)}</td>
+      </tr>`
+      )
+      .join("");
+
+    const kpiRows = (r.excel_kpis || [])
+      .map(
+        (x) => `
+      <tr>
+        <td>${esc(x.source)}</td>
+        <td><strong>${esc(x.metric)}</strong></td>
+        <td class="num">${esc(x.target)}</td>
+        <td class="num"><strong>${esc(x.actual)}</strong></td>
+      </tr>`
+      )
+      .join("");
+
+    const cmsSnapHtml = (r.cms_status_snapshot || []).length
+      ? `<p class="muted" style="margin:4px 0 12px"><strong>Toàn cảnh Phễu CMS hiện tại:</strong> ${(r.cms_status_snapshot || [])
+          .map((s) => `${esc(s.Text)}: <strong>${fmtNum(s.Count)}</strong>`)
+          .join(" · ")}</p>`
+      : "";
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}${cmsSnapHtml}
+      <h4>So sánh Hiệu quả từng Kênh (Tháng ${esc(r.month)}/${esc(r.year)})</h4>
+      <div class="table-wrap max-h" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Kênh</th><th>Nguồn kết nối</th><th class="num">L0 CMS</th><th class="num">Chốt L1</th><th class="num">% Chốt</th><th class="num">Đơn L2</th><th class="num">TB chốt</th><th>Chỉ số nền tảng (Meta / CMS / Excel)</th></tr></thead><tbody>${chRows || "<tr><td colspan='8' class='muted'>Chưa có dữ liệu kênh trong tháng này.</td></tr>"}</tbody></table>
+      </div>
+      ${kpiRows ? `<h4>Chỉ số Mục tiêu &amp; Thực đạt từ Báo cáo Excel Marketing 2026 (T${esc(r.month)})</h4><div class="table-wrap max-h"><table class="data-table"><thead><tr><th>Báo cáo nguồn</th><th>Hạng mục chỉ số</th><th class="num">Kế hoạch / Target</th><th class="num">Thực tế đạt được</th></tr></thead><tbody>${kpiRows}</tbody></table></div>` : ""}`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "marketing-funnel") {
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Tổng Contact L0 (RAW)</div><div class="kpi-val">${fmtNum(r.total_l0 || 0)}</div><div class="muted">Chưa phân Sale: ${fmtNum(r.unassigned_l0 || 0)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đã chuyển chính thức (L1)</div><div class="kpi-val green-text">${fmtNum(r.total_l1 || 0)} (${r.conv_l0_l1_pct || 0}%)</div><div class="muted">${esc(r.from_date)} - ${esc(r.to_date)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Thời gian chốt L0 -&gt; L1</div><div class="kpi-val">${r.avg_days_to_l1 !== null && r.avg_days_to_l1 !== undefined ? `${r.avg_days_to_l1} ngày` : "-"}</div><div class="muted">Trung vị: ${r.median_days_to_l1 !== null && r.median_days_to_l1 !== undefined ? `${r.median_days_to_l1} ngày` : "-"}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đã phát sinh đơn (L2)</div><div class="kpi-val">${fmtNum(r.total_l2 || 0)} (${r.conv_l0_l2_pct || 0}%)</div><div class="muted">Tỷ lệ L0 thành khách đi hàng</div></div>
+      </div>`;
+
+    const chRows = (r.by_channel || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.channel)}</strong></td>
+        <td class="num">${fmtNum(x.l0)}</td>
+        <td class="num"><strong>${fmtNum(x.l1)}</strong></td>
+        <td class="num">${x.conv_pct}%</td>
+        <td class="num">${fmtNum(x.l2)}</td>
+        <td class="num">${x.avg_days !== null && x.avg_days !== undefined ? `${x.avg_days} ngày` : "-"}</td>
+      </tr>`
+      )
+      .join("");
+
+    const cRows = (r.contacts || [])
+      .map(
+        (c, idx) => `
+      <tr>
+        <td>${idx + 1}</td>
+        <td><strong>${esc(c.customer_code || "-")}</strong></td>
+        <td><strong>${esc(c.full_name)}</strong><br/><span class="muted">${esc(c.phone)}</span></td>
+        <td>${esc(c.channel)}<br/><span class="muted">${esc(c.source_name)}</span></td>
+        <td>${esc(c.sale_name)}</td>
+        <td>${esc(c.l0_date)}</td>
+        <td>${esc(c.l1_date)}</td>
+        <td class="num">${c.days_to_l1 !== null && c.days_to_l1 !== undefined ? `<strong>${c.days_to_l1}d</strong> <span class="muted">(${c.hours_to_l1}h)</span>` : "-"}</td>
+        <td><span class="badge ${c.is_l1 ? "badge-read" : "badge-dry"}">${esc(c.cms_status_label)}</span></td>
+      </tr>`
+      )
+      .join("");
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}
+      <h4>Phân bổ Phễu L0 -&gt; L1 theo Kênh / Nguồn</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Kênh / Nguồn</th><th class="num">Contact L0</th><th class="num">Chốt L1</th><th class="num">% Chốt L0-&gt;L1</th><th class="num">Có đơn L2</th><th class="num">TB ngày chốt</th></tr></thead><tbody>${chRows || "<tr><td colspan='6' class='muted'>Không có dữ liệu.</td></tr>"}</tbody></table>
+      </div>
+      <h4>Danh sách Contact L0 -&gt; L1 chi tiết (hiển thị tối đa ${fmtNum(r.contacts_shown || 0)}/${fmtNum(r.total_l0 || 0)} — tải CSV để xem đủ)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Khách hàng / SĐT</th><th>Kênh / Nguồn</th><th>Sale phụ trách</th><th>Ngày tạo L0</th><th>Ngày lên L1</th><th class="num">Thời gian chốt</th><th>Trạng thái</th></tr></thead><tbody>${cRows || "<tr><td colspan='9' class='muted'>Không có contact phù hợp bộ lọc.</td></tr>"}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "marketing-sale-ranking") {
+    const b = r.best_sale || {};
+    const f = r.fastest_sale || {};
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Top 1 Sale chốt từ L0 tốt nhất</div><div class="kpi-val green-text">${esc(b.sale_name || "Chưa có")}</div><div class="muted">${b.sale_name ? `${b.conv_l0_l1_pct}% (${b.l1_count}/${b.l0_count} L0 · TB ${b.avg_days_to_l1 ?? "-"}d)` : "Chưa có L1 trong kỳ"}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Sale xử lý L0 -&gt; L1 nhanh nhất</div><div class="kpi-val">${esc(f.sale_name || "-")}</div><div class="muted">${f.sale_name ? `Trung bình ${f.avg_days_to_l1} ngày (${f.l1_count} L1)` : "-"}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng đội ngũ Sale (L0 -&gt; L1)</div><div class="kpi-val">${fmtNum(r.total_l1 || 0)} / ${fmtNum(r.total_l0 || 0)}</div><div class="muted">Tỷ lệ chung: ${r.overall_conv_pct || 0}%</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Thời gian chốt TB toàn đội</div><div class="kpi-val">${r.overall_avg_days !== null && r.overall_avg_days !== undefined ? `${r.overall_avg_days} ngày` : "-"}</div><div class="muted">Từ ngày tạo L0 tới Chuyển TK chính thức</div></div>
+      </div>`;
+
+    const rkRows = (r.rows || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${x.rank === 1 ? "Top 1" : esc(x.rank)}</strong></td>
+        <td><strong>${esc(x.sale_name)}</strong></td>
+        <td class="num">${fmtNum(x.l0_count)}</td>
+        <td class="num"><strong>${fmtNum(x.l1_count)}</strong></td>
+        <td class="num"><span class="badge ${x.conv_l0_l1_pct >= 20 ? "badge-read" : x.conv_l0_l1_pct > 0 ? "badge-dry" : ""}">${x.conv_l0_l1_pct}%</span></td>
+        <td class="num">${x.avg_days_to_l1 !== null && x.avg_days_to_l1 !== undefined ? `${x.avg_days_to_l1} ngày` : "-"}</td>
+        <td class="num">${fmtNum(x.l2_count)} (${x.conv_l0_l2_pct}%)</td>
+        <td class="num">${fmtNum(x.sum_orders)}</td>
+        <td>${esc(x.top_channel)}</td>
+        <td><code>${esc(x.l1_codes || "-")}</code></td>
+      </tr>`
+      )
+      .join("");
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}
+      <h4>Bảng xếp hạng Sale chốt từ Contact L0 (${esc(r.from_date)} - ${esc(r.to_date)})</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>Hạng</th><th>Nhân viên Sale</th><th class="num">L0 nhận</th><th class="num">Chốt L1</th><th class="num">% Chốt L0-&gt;L1</th><th class="num">TB ngày chốt</th><th class="num">Lên đơn L2</th><th class="num">Tổng đơn</th><th>Nguồn chính</th><th>Mã KH L1</th></tr></thead><tbody>${rkRows || "<tr><td colspan='10' class='muted'>Không có dữ liệu Sale trong kỳ.</td></tr>"}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "marketing-p3") {
+    const staff = r.staff_summary || [];
+    const kpiCards = [
+      `<div class="kpi-box"><div class="kpi-lbl">Kỳ đánh giá P3 Marketing</div><div class="kpi-val">Tháng ${esc(r.month)} / 2026</div><div class="muted">Nguồn: OneDrive Phòng MKT</div></div>`,
+      ...staff.map(
+        (s) => `
+      <div class="kpi-box">
+        <div class="kpi-lbl">${esc(s.name)} (${esc(s.role)})</div>
+        <div class="kpi-val ${s.is_scored ? (s.final_score >= 90 ? "green-text" : s.final_score >= 80 ? "" : "amber-text") : "muted"}">${s.final_score} điểm</div>
+        <div class="muted">${esc(s.grade)} · KPI ${s.kpi_pct}%</div>
+      </div>`
+      ),
+    ].join("");
+
+    const sumRows = staff
+      .map(
+        (s) => `
+      <tr>
+        <td><strong>${esc(s.name)}</strong><br/><span class="muted">${esc(s.file_name)}</span></td>
+        <td>${esc(s.role)}</td>
+        <td><code>${esc(s.sheet_used)}</code></td>
+        <td class="num red-text">${s.total_deduct}</td>
+        <td class="num green-text">+${s.total_bonus}</td>
+        <td class="num"><strong>${s.final_score}</strong></td>
+        <td class="num">${s.kpi_pct}%</td>
+        <td><span class="badge ${!s.is_scored ? "" : s.final_score >= 90 ? "badge-read" : s.final_score >= 80 ? "badge-dry" : "badge-write"}">${esc(s.grade)}</span></td>
+      </tr>`
+      )
+      .join("");
+
+    const matrixRows = (r.monthly_matrix || [])
+      .map((row) => {
+        const tds = [6, 7, 8, 9, 10, 11, 12]
+          .map((m) => {
+            const md = row.months?.[String(m)];
+            if (!md) return `<td class="num muted">-</td>`;
+            if (!md.is_scored) return `<td class="num muted" title="Chưa chấm tháng ${m}">(${md.score})</td>`;
+            const cls = md.score >= 90 ? "green-text" : md.score >= 80 ? "" : "red-text";
+            return `<td class="num ${cls}"><strong>${md.score}</strong><br/><span class="muted">${esc(md.grade)}</span></td>`;
+          })
+          .join("");
+        return `<tr><td><strong>${esc(row.name)}</strong><br/><span class="muted">${esc(row.role)}</span></td>${tds}</tr>`;
+      })
+      .join("");
+
+    const detailBlocks = staff
+      .map((s) => {
+        const items = s.items || [];
+        if (!items.length) {
+          return `<p class="muted" style="margin:6px 0"><strong>${esc(s.name)}:</strong> ${s.is_scored ? "Không có mục trừ/cộng phát sinh." : "Tháng này chưa chấm điểm trên file Excel."}</p>`;
+        }
+        const iRows = items
+          .map(
+            (it) => `
+          <tr>
+            <td>${it.stt}</td>
+            <td>${esc(it.group)}</td>
+            <td>${esc(it.criterion)}</td>
+            <td class="num">${it.sl}</td>
+            <td class="num ${it.pts < 0 ? "red-text" : "green-text"}"><strong>${it.pts > 0 ? `+${it.pts}` : it.pts}</strong></td>
+          </tr>`
+          )
+          .join("");
+        return `
+          <h4>Chi tiết tiêu chí trừ / cộng tháng ${esc(r.month)} — ${esc(s.name)} (${items.length} mục)</h4>
+          <div class="table-wrap" style="margin-bottom:12px">
+            <table class="data-table"><thead><tr><th>STT</th><th>Nhóm</th><th>Tiêu chí vi phạm / Điểm cộng</th><th class="num">SL</th><th class="num">Điểm</th></tr></thead><tbody>${iRows}</tbody></table>
+          </div>`;
+      })
+      .join("");
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `<div class="kpi-row">${kpiCards}</div>
+      <h4>Bảng tổng hợp P3 Marketing Tháng ${esc(r.month)}/2026</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Nhân sự</th><th>Vị trí</th><th>Sheet nguồn</th><th class="num">Tổng trừ</th><th class="num">Tổng cộng</th><th class="num">Điểm cuối</th><th class="num">% KPI</th><th>Xếp loại</th></tr></thead><tbody>${sumRows}</tbody></table>
+      </div>
+      <h4>Xu hướng điểm P3 theo tháng (T6 - T12 / 2026 — số trong ngoặc là tháng chưa chấm)</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Nhân sự</th><th class="num">T6</th><th class="num">T7</th><th class="num">T8</th><th class="num">T9</th><th class="num">T10</th><th class="num">T11</th><th class="num">T12</th></tr></thead><tbody>${matrixRows}</tbody></table>
+      </div>
+      ${detailBlocks}`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
     return;
   }
 
@@ -2491,9 +2816,9 @@ async function openEmailReader(leadIdx) {
         method: "POST",
         body: JSON.stringify({ entry_id: item.entry_id }),
       });
-      if (res.ok && res.body) {
+      if (res.ok) {
         const atts = (res.attachments || []).length ? `\n\n[File đính kèm: ${res.attachments.join(", ")}]` : "";
-        document.getElementById("email-view-body").textContent = res.body + atts;
+        document.getElementById("email-view-body").textContent = (res.body || "(Email không có nội dung văn bản thuần — vui lòng bấm 'Mở trực tiếp trên Outlook Classic' để xem nguyên bản.)") + atts;
       }
     } catch (_) {}
   }
@@ -2534,22 +2859,6 @@ function renderPreDocResultView() {
       <div class="kpi-box"><div class="kpi-lbl">Mục thiếu Mã HS Doc</div><div class="kpi-val ${r.missing_hs_count > 0 ? "red-text" : "green-text"}">${fmtNum(r.missing_hs_count || 0)}</div></div>
       <div class="kpi-box"><div class="kpi-lbl">Đã xếp xe chưa có TK/Lô</div><div class="kpi-val amber-text">${fmtNum(r.car_no_file_orders_count || 0)} đơn</div></div>
     </div>`;
-  const ordRows = (r.orders || [])
-    .map(
-      (o, idx) => `
-    <tr>
-      <td>${idx + 1}</td>
-      <td><a href="${esc(o.cms_link)}" target="_blank"><strong>${esc(o.order_code)}</strong></a></td>
-      <td>${esc(o.status_name)}</td>
-      <td>${esc(o.classification)}</td>
-      <td><code>${esc(o.packages)}</code></td>
-      <td class="num"><strong>${fmtNum(o.total_item)}</strong></td>
-      <td class="num ${o.missing_hs_count > 0 ? "red-text" : ""}">${fmtNum(o.missing_hs_count)}</td>
-      <td>${esc(o.cskh)}</td>
-      <td>${o.is_tax_refund ? "<span class='badge badge-dry'>Có hoàn thuế</span>" : "-"}</td>
-    </tr>`
-    )
-    .join("");
   const itemRows = (r.items || [])
     .map(
       (it, idx) => `
@@ -2569,10 +2878,6 @@ function renderPreDocResultView() {
     job.title,
     r.summary || job.summary,
     `${kpis}
-    <h4>Danh sách Đơn hàng đã chốt thông tin chưa vào tờ khai/lô/xe (${(r.orders || []).length} đơn)</h4>
-    <div class="table-wrap max-h" style="margin-bottom:14px">
-      <table class="data-table"><thead><tr><th>#</th><th>Mã đơn (CMS)</th><th>Trạng thái kho</th><th>Phân loại</th><th>Mã kiện</th><th class="num">Mục chốt</th><th class="num">Thiếu HS</th><th>CSKH</th><th>Hoàn thuế</th></tr></thead><tbody>${ordRows || "<tr><td colspan='9' class='muted'>Không có đơn tồn cần kiểm tra.</td></tr>"}</tbody></table>
-    </div>
     <h4>Chi tiết từng Mục hàng cho Phòng Doc (${(r.items || []).length} mục — bấm Sửa để ghi trực tiếp lên CMS)</h4>
     <div class="table-wrap max-h">
       <table class="data-table"><thead><tr><th>#</th><th>Mã đơn</th><th>Tên hàng hóa (DocName)</th><th>Mã HS Doc</th><th class="num">SL</th><th class="num">Đơn giá</th><th>Cảnh báo</th><th>Sửa CMS</th></tr></thead><tbody>${itemRows || "<tr><td colspan='8' class='muted'>Không có mục hàng.</td></tr>"}</tbody></table>
@@ -2744,11 +3049,28 @@ function navigateFromHash() {
 
 window.addEventListener("hashchange", navigateFromHash);
 
+function fmtVnDate(d) {
+  const dd = String(d.getDate()).padStart(2, "0");
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const yyyy = d.getFullYear();
+  return `${dd}/${mm}/${yyyy}`;
+}
+
 (function initView() {
   navigateFromHash();
   if (document.getElementById("qq-items-body") && !document.getElementById("qq-items-body").children.length) {
     addQuickQuoteRow({ name: "Mặt hàng mẫu 1", qty: 10, value: 50000000, currency: "VND", tax_nk_pct: 0, tax_other_pct: 0, vat_pct: 8 });
   }
+  const now = new Date();
+  const past90 = new Date(now.getTime() - 90 * 86400000);
+  const fnFrom = document.getElementById("in-mk-fn-from");
+  const fnTo = document.getElementById("in-mk-fn-to");
+  const rkFrom = document.getElementById("in-mk-rk-from");
+  const rkTo = document.getElementById("in-mk-rk-to");
+  if (fnFrom && !fnFrom.value) fnFrom.value = fmtVnDate(past90);
+  if (fnTo && !fnTo.value) fnTo.value = fmtVnDate(now);
+  if (rkFrom && !rkFrom.value) rkFrom.value = fmtVnDate(past90);
+  if (rkTo && !rkTo.value) rkTo.value = fmtVnDate(now);
   initAuthGate();
 })();
 

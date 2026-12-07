@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Eureka Command Center — Điều hành CMS &amp; Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207g" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207h" />
 </head>
 <body>
   <!-- LOGIN OVERLAY (Dùng chung tài khoản Supabase của Trang Ước tính giá) -->
@@ -366,40 +366,125 @@
             <div class="panel-head">
               <div>
                 <h2>Hiệu quả kênh Marketing</h2>
-                <p class="muted">Đang xây dựng – Chặng 3.</p>
+                <p class="muted">Kết hợp số liệu thực tế từ <strong>Meta Graph API (Facebook Live)</strong>, <strong>CMS Contact &amp; ZaloMarketing</strong> và báo cáo tháng <strong>TikTok / YouTube / Zalo / Website</strong> trên OneDrive.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python Meta API &amp; CMS</span>
               </div>
             </div>
-            <p class="muted">Facebook (Meta API), Zalo, TikTok – Chặng 3.</p>
+            <div class="card-inputs two-col">
+              <label>Tháng báo cáo
+                <select id="in-mk-ch-month">
+                  <option value="1">Tháng 1</option>
+                  <option value="2">Tháng 2</option>
+                  <option value="3">Tháng 3</option>
+                  <option value="4">Tháng 4</option>
+                  <option value="5">Tháng 5</option>
+                  <option value="6">Tháng 6</option>
+                  <option value="7">Tháng 7</option>
+                  <option value="8">Tháng 8</option>
+                  <option value="9">Tháng 9</option>
+                  <option value="10">Tháng 10</option>
+                  <option value="11" selected>Tháng 11</option>
+                  <option value="12">Tháng 12</option>
+                </select>
+              </label>
+              <label>Năm <input type="number" id="in-mk-ch-year" value="2026" min="2024" max="2030" /></label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-channels')">Tổng hợp hiệu quả kênh</button>
+            </div>
           </div>
 
           <div class="panel" id="mk-pheu">
             <div class="panel-head">
               <div>
                 <h2>Phễu contact L0 -&gt; L1</h2>
-                <p class="muted">Đang xây dựng – Chặng 3.</p>
+                <p class="muted">Đối chiếu <strong>Contact RAW (L0)</strong> trên CMS với tài khoản đã bấm <strong>Chuyển TK chính thức (L1)</strong>, tính tỷ lệ chuyển đổi và số ngày chuyển đổi trung bình.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python CMS trực tiếp</span>
               </div>
             </div>
-            <p class="muted">Contact L0 trên CMS -&gt; Chuyển TK chính thức (L1), số ngày chuyển đổi – Chặng 3.</p>
+            <div class="card-inputs three-col">
+              <label>Từ ngày (L0 tạo từ) <input type="text" id="in-mk-fn-from" placeholder="dd/MM/yyyy" /></label>
+              <label>Đến ngày <input type="text" id="in-mk-fn-to" placeholder="dd/MM/yyyy" /></label>
+              <label>Lọc kênh / nguồn
+                <select id="in-mk-fn-channel">
+                  <option value="ALL">Tất cả nguồn</option>
+                  <option value="Facebook">Facebook</option>
+                  <option value="Zalo">Zalo</option>
+                  <option value="TikTok">TikTok</option>
+                  <option value="YouTube">YouTube</option>
+                  <option value="Google / Map">Google / Map</option>
+                  <option value="Hotline">Hotline</option>
+                  <option value="Webinar / Sự kiện">Webinar / Sự kiện</option>
+                  <option value="Chưa gắn nguồn">Chưa gắn nguồn</option>
+                </select>
+              </label>
+            </div>
+            <div class="card-inputs two-col">
+              <label>Lọc nhân viên Sale <input type="text" id="in-mk-fn-sale" placeholder="VD: Huyền, Quỳnh Anh (trống = tất cả)" /></label>
+              <label class="checkbox-lbl"><input type="checkbox" id="in-mk-fn-refresh" /> Tải mới trực tiếp từ CMS (bỏ cache)</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-funnel')">Phân tích phễu L0 -&gt; L1</button>
+            </div>
           </div>
 
           <div class="panel" id="mk-xephang">
             <div class="panel-head">
               <div>
                 <h2>Xếp hạng sale chốt từ L0</h2>
-                <p class="muted">Đang xây dựng – Chặng 3.</p>
+                <p class="muted">Xếp hạng nhân viên kinh doanh theo tỷ lệ chốt <strong>L0 -&gt; L1</strong>, tốc độ chuyển đổi trung bình (ngày) và tỷ lệ lên đơn <strong>L2</strong>.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python CMS trực tiếp</span>
               </div>
             </div>
-            <p class="muted">Thống kê tỷ lệ chuyển đổi L0 -&gt; L1 -&gt; L2 và doanh thu theo nhân viên kinh doanh.</p>
+            <div class="card-inputs three-col">
+              <label>Từ ngày (L0 tạo từ) <input type="text" id="in-mk-rk-from" placeholder="dd/MM/yyyy" /></label>
+              <label>Đến ngày <input type="text" id="in-mk-rk-to" placeholder="dd/MM/yyyy" /></label>
+              <label>Số L0 tối thiểu <input type="number" id="in-mk-rk-min" value="1" min="1" max="100" /></label>
+            </div>
+            <div class="card-inputs">
+              <label class="checkbox-lbl"><input type="checkbox" id="in-mk-rk-refresh" /> Tải mới trực tiếp từ CMS (bỏ cache)</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-sale-ranking')">Xếp hạng Sale chốt từ L0</button>
+            </div>
           </div>
 
           <div class="panel" id="mk-p3">
             <div class="panel-head">
               <div>
                 <h2>KPI &amp; Đánh giá P3 Marketing</h2>
-                <p class="muted">Đang xây dựng – Chặng 3.</p>
+                <p class="muted">Đọc trực tiếp bảng điểm P3 năm 2026 trên OneDrive của 3 nhân sự: <strong>Trần Minh Hằng</strong>, <strong>Trần Thị Khánh Linh</strong>, <strong>Đỗ Thiên Hương</strong>.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python OneDrive Excel</span>
               </div>
             </div>
-            <p class="muted">P3 Hằng, Linh, Hương.</p>
+            <div class="card-inputs">
+              <label>Tháng chấm điểm P3 (năm 2026)
+                <select id="in-mk-p3-month">
+                  <option value="6">Tháng 6 / 2026</option>
+                  <option value="7">Tháng 7 / 2026</option>
+                  <option value="8">Tháng 8 / 2026</option>
+                  <option value="9">Tháng 9 / 2026</option>
+                  <option value="10" selected>Tháng 10 / 2026 (Mới nhất đã chấm đủ 3 bạn)</option>
+                  <option value="11">Tháng 11 / 2026</option>
+                  <option value="12">Tháng 12 / 2026</option>
+                </select>
+              </label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-p3')">Xem bảng điểm P3 (Hằng, Linh, Hương)</button>
+            </div>
           </div>
 
           <div class="panel" id="mk-auto">
@@ -606,7 +691,7 @@
               </div>
             </div>
             <div class="row-gap" style="margin-top:10px">
-              <button class="btn btn-amber" type="button" onclick="triggerNlmLogin()">Đăng nhập NotebookLM (nlm login)</button>
+              <button class="btn btn-amber" type="button" onclick="openNlmCookieModal()">Cập nhật Cookie NotebookLM</button>
               <button class="btn btn-ghost" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra NLM</button>
               <button class="btn btn-primary" type="button" onclick="runReadAction('xnk-lookup')">Tra cứu ngay</button>
             </div>
@@ -848,7 +933,7 @@
             <div class="row-gap">
               <button class="btn btn-primary" onclick="openBridgeModal()">Cấu hình Bridge</button>
               <button class="btn btn-amber" onclick="document.getElementById('btn-open-cookie').click()">Cập nhật Cookie CMS</button>
-              <button class="btn btn-amber" type="button" onclick="triggerNlmLogin()">Đăng nhập NotebookLM</button>
+              <button class="btn btn-amber" type="button" onclick="openNlmCookieModal()">Cập nhật Cookie NotebookLM</button>
               <button class="btn btn-ghost" type="button" onclick="loadIntegrationsStatus(true)">Kiểm tra kết nối phụ trợ</button>
             </div>
           </div>
@@ -990,8 +1075,33 @@
     </div>
   </div>
 
+  <!-- MODAL: NOTEBOOKLM COOKIE SYNC -->
+  <div class="modal-backdrop hidden" id="modal-nlm-cookie">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Cập nhật Cookie Google NotebookLM</h3>
+        <button class="btn-icon" onclick="closeModal('modal-nlm-cookie')">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted">Khi Chrome đang mở sẵn, lệnh <code>nlm login</code> tự động hay bị kẹt CDP nên không hiện cửa sổ đăng nhập. Chị nạp trực tiếp bằng 3 bước (mất 10 giây):</p>
+        <ol class="muted" style="padding-left:18px;margin:6px 0 10px;font-size:12.5px;line-height:1.5">
+          <li>Mở <code>https://notebooklm.google.com</code> trên Chrome (đăng nhập sẵn <code>thuyn.bic@gmail.com</code>).</li>
+          <li>Bấm <strong>F12</strong> -&gt; tab <strong>Network</strong> -&gt; bấm <strong>F5</strong> tải lại trang -&gt; chọn 1 request bất kỳ tới <code>notebooklm.google.com</code> -&gt; copy mục <strong>Cookie:</strong> trong Request Headers (hoặc chuột phải -&gt; <em>Copy as cURL</em>).</li>
+          <li>Dán vào ô bên dưới rồi bấm <strong>Lưu &amp; Xác thực Cookie NLM</strong>.</li>
+        </ol>
+        <textarea id="nlm-cookie-input" rows="5" placeholder="Dán chuỗi Cookie (SID=...; HSID=...; SAPISID=...) hoặc Copy as cURL tại đây..."></textarea>
+        <div id="nlm-cookie-status" class="mt-2"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn btn-ghost" type="button" onclick="closeModal('modal-nlm-cookie')">Đóng</button>
+        <button class="btn btn-ghost" type="button" onclick="triggerNlmLogin()">Thử bật Terminal (cũ)</button>
+        <button class="btn btn-amber" id="btn-save-nlm-cookie" type="button" onclick="submitNlmCookie()">Lưu &amp; Xác thực Cookie NLM</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207g"></script>
+  <script src="/static/app.js?v=20261207h"></script>
 </body>
 </html>
