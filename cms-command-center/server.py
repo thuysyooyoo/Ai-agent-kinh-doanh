@@ -16,7 +16,6 @@ from typing import Any, Dict, List
 import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
@@ -75,14 +74,24 @@ def _is_direct_local_request(request: Request) -> bool:
     return True
 
 
-class BridgeAuthMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
+class BridgeAuthMiddleware:
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        request = Request(scope, receive=receive)
         path = request.url.path
         if request.method == "OPTIONS" or not path.startswith("/api/"):
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
         if _is_direct_local_request(request):
-            return await call_next(request)
+            await self.app(scope, receive, send)
+            return
 
         # Remote / Tunnel / External-origin request MUST present a valid Bridge Token
         hdr_tok = (request.headers.get("x-bridge-token") or "").strip()
@@ -98,11 +107,14 @@ class BridgeAuthMiddleware(BaseHTTPMiddleware):
         )
         candidate = hdr_tok or (q_tok if allow_query else "")
         if not candidate or not hmac.compare_digest(candidate, BRIDGE_TOKEN):
-            return JSONResponse(
+            resp = JSONResponse(
                 {"ok": False, "error": "Unauthorized: Thiếu hoặc sai Bridge Token."},
                 status_code=401,
             )
-        return await call_next(request)
+            await resp(scope, receive, send)
+            return
+
+        await self.app(scope, receive, send)
 
 
 async def _read_json(request: Request) -> Dict[str, Any]:
@@ -841,6 +853,19 @@ async def api_bridge_info(request: Request):
     return JSONResponse({"ok": True, "token": BRIDGE_TOKEN})
 
 
+async def api_fingerprint(request: Request):
+    info = await asyncio.to_thread(agy_svc.get_antigravity_fingerprint)
+    return JSONResponse(
+        {
+            "ok": True,
+            "fingerprint": info["fingerprint"],
+            "running_cids": info["running_cids"],
+            "running_count": info["running_count"],
+            "server_time_vn": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+        }
+    )
+
+
 async def api_events(request: Request):
     """Server-Sent Events (SSE) stream pushing Antigravity DB & job updates in real time."""
 
@@ -858,6 +883,7 @@ async def api_events(request: Request):
                 },
                 ensure_ascii=False,
             )
+            yield ":" + (" " * 4096) + "\n\nretry: 3000\n\n"
             yield f"event: connected\ndata: {payload}\n\n"
 
             while True:
@@ -888,8 +914,15 @@ async def api_events(request: Request):
                     )
                     yield f"event: antigravity_update\ndata: {upd_payload}\n\n"
                     last_ping = now_loop
-                elif now_loop - last_ping >= 20.0:
-                    yield ": keepalive\n\n"
+                elif now_loop - last_ping >= 12.0:
+                    ping_payload = json.dumps(
+                        {
+                            "server_time_vn": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+                            "running_count": info["running_count"],
+                        },
+                        ensure_ascii=False,
+                    )
+                    yield f"event: ping\ndata: {ping_payload}\n\n"
                     last_ping = now_loop
         except asyncio.CancelledError:
             return
@@ -898,9 +931,10 @@ async def api_events(request: Request):
         event_stream(),
         media_type="text/event-stream",
         headers={
-            "Cache-Control": "no-cache",
+            "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
+            "Content-Encoding": "identity",
         },
     )
 
@@ -931,6 +965,7 @@ routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
     Route("/api/bridge-info", api_bridge_info, methods=["GET"]),
+    Route("/api/fingerprint", api_fingerprint, methods=["GET"]),
     Route("/api/events", api_events, methods=["GET"]),
     Route("/api/cms/cookie", api_set_cookie, methods=["POST"]),
     Route("/api/actions/{action_id}", api_run_action, methods=["POST"]),

@@ -64,6 +64,29 @@ def check_all_sessions() -> Dict[str, Any]:
     kho_ok = bool(kho_res.get("ok"))
     erk_ok = bool(erk_res.get("authenticated"))
 
+    # Self-healing cross-sync if one client's cookie is valid and the other's expired/missing
+    if not kho_ok and erk_ok:
+        try:
+            erk_header = "; ".join(
+                f"{c.name}={c.value}" for c in erk_client.session.cookies if getattr(c, "name", None)
+            )
+            if erk_header:
+                healed = kho.save_session_cookie(erk_header)
+                if healed.get("ok"):
+                    kho_ok = True
+                    kho_res = healed
+        except Exception:
+            pass
+    elif kho_ok and not erk_ok:
+        try:
+            raw_kho = kho.load_session_cookie()
+            if raw_kho:
+                erk_client.set_cookie_header(raw_kho, persist=True)
+                erk_res = erk_client.check_session()
+                erk_ok = bool(erk_res.get("authenticated"))
+        except Exception:
+            pass
+
     return {
         "authenticated": kho_ok and erk_ok,
         "any_authenticated": kho_ok or erk_ok,
