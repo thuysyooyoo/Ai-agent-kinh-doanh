@@ -61,6 +61,7 @@ const state = {
   lastFingerprint: null,
   sseDebounce: null,
   reportDebounce: null,
+  pythonPollTimer: null,
   previewData: null,
   c360Data: null,
   c360Metric: "volume_m3",
@@ -697,6 +698,113 @@ function updateC360ChartMetric(metric) {
   if (host) host.innerHTML = renderCustomer12mChart(metric);
 }
 
+function buildWriteConfirmHtml(actionId, resOrJob, r) {
+  const s = r.counts || r.summary || {};
+  const kpiBoxes =
+    typeof s === "object" && !Array.isArray(s)
+      ? `<div class="kpi-row">${Object.entries(s)
+          .map(([k, v]) => `<div class="kpi-box"><div class="kpi-lbl">${esc(k)}</div><div class="kpi-val">${fmtNum(v)}</div></div>`)
+          .join("")}</div>`
+      : "";
+  const noteHtml = r.day31_note ? `<div class="alert-banner alert-warning">${esc(r.day31_note)}</div>` : "";
+  const sumText = resOrJob.summary || r.summary || "";
+  let extraHtml = "";
+  if (actionId === "upgrade-vip-plus1" && Array.isArray(r.plan_rows)) {
+    const previewRows = r.plan_rows
+      .slice(0, 40)
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.customer_code)}</strong></td>
+        <td>${esc(x.real_vip)} -&gt; <strong>${esc(x.target_vip)}</strong></td>
+        <td><span class="badge">${esc(x.action)}</span></td>
+        <td>${esc(x.start_date || "-")}</td>
+        <td>${esc(x.reason)}</td>
+      </tr>`
+      )
+      .join("");
+    extraHtml = `
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>Mã KH</th><th>Nâng hạng</th><th>Phân loại</th><th>Ngày bắt đầu</th><th>Chi tiết</th></tr></thead><tbody>${previewRows}</tbody></table>
+      </div>`;
+  } else {
+    extraHtml = `<pre style="max-height:260px;overflow:auto;background:#f8fafc;padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">${esc(JSON.stringify(r, null, 2).slice(0, 6000))}</pre>`;
+  }
+  return `${noteHtml}${kpiBoxes}<p><strong>Tóm tắt:</strong> ${esc(sumText)}</p>${extraHtml}`;
+}
+
+function pollPythonJob(jobId, actionId, opts = {}) {
+  if (state.pythonPollTimer) {
+    clearTimeout(state.pythonPollTimer);
+    state.pythonPollTimer = null;
+  }
+  const tick = async () => {
+    try {
+      const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+      const job = res.job;
+      if (!job) return;
+      if (job.status === "RUNNING") {
+        const msg = stripEmoji(job.summary || "Đang xử lý trực tiếp bằng Python...");
+        if (opts.isWriteDryRun) {
+          const el = document.getElementById("confirm-write-body");
+          if (el) el.innerHTML = `<p><strong>Đang chạy Dry-Run bằng Python...</strong></p><p class="muted">${esc(msg)}</p>`;
+        } else {
+          const sub = document.getElementById("result-subtitle");
+          if (sub) sub.textContent = msg;
+        }
+        state.pythonPollTimer = setTimeout(tick, 2000);
+        return;
+      }
+
+      state.pythonPollTimer = null;
+      if (job.status === "ERROR") {
+        const errTxt = job.error || "Tác vụ Python gặp lỗi.";
+        toast("Lỗi: " + errTxt, "err");
+        if (opts.isWriteDryRun) {
+          const el = document.getElementById("confirm-write-body");
+          if (el) el.innerHTML = `<p class="red-text">${esc(errTxt)}</p>`;
+        } else {
+          showResultPanel(job.title || actionId, "Thực thi thất bại", `<p class="red-text">${esc(errTxt)}</p>`);
+        }
+        loadJobs();
+        loadHealth();
+        return;
+      }
+
+      const r = job.result || {};
+      if (opts.isWriteDryRun) {
+        state.pendingConfirm = { actionId, confirmToken: r.confirm_token || "" };
+        document.getElementById("confirm-write-title").textContent = `Xác nhận 2 bước: ${stripEmoji(job.title)}`;
+        document.getElementById("confirm-write-body").innerHTML = buildWriteConfirmHtml(actionId, job, r);
+        toast("Đã hoàn tất Dry-Run bằng Python!", "ok");
+      } else {
+        renderDirectActionResult(actionId, r, job);
+        toast("Đã hoàn tất xử lý bằng Python!", "ok");
+      }
+      loadJobs();
+      loadReports();
+      loadDownloads();
+      loadHealth();
+    } catch (err) {
+      state.pythonPollTimer = setTimeout(tick, 3000);
+    }
+  };
+  state.pythonPollTimer = setTimeout(tick, 1400);
+}
+
+async function viewPythonJobResult(jobId) {
+  try {
+    const res = await apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const job = res.job;
+    if (!job || !job.result) {
+      return toast("Job này chưa có dữ liệu chi tiết để hiển thị.", "err");
+    }
+    renderDirectActionResult(job.action_id, job.result, job);
+  } catch (err) {
+    toast("Không tải được kết quả: " + err.message, "err");
+  }
+}
+
 async function runReadAction(actionId) {
   if (!isConnectedMode()) {
     if (actionId === "customer-360" && state.previewData?.demo_customer_360) {
@@ -713,7 +821,7 @@ async function runReadAction(actionId) {
     payload = { months: Number(document.getElementById("in-overdue-months").value || 2) };
     showResultPanel(
       "Đang quét CMS...",
-      "Vui lòng đợi 2–5 giây để kiểm tra công nợ từng đơn...",
+      "Vui lòng đợi 2-5 giây để kiểm tra công nợ từng đơn...",
       "<p>Đang gọi API <code>/order/search</code> &amp; <code>GetDebitOrder</code>...</p>"
     );
   } else if (actionId === "customer-awards") {
@@ -726,7 +834,9 @@ async function runReadAction(actionId) {
       min_orders: Number(document.getElementById("in-awards-min").value || 2),
       milestone_note: document.getElementById("in-awards-note").value.trim(),
       month_check: document.getElementById("in-awards-month").value.trim(),
+      force_refresh: Boolean(document.getElementById("in-awards-refresh")?.checked),
     };
+    showResultPanel("Đang chạy Customer Awards 2026...", "Đang nạp dữ liệu CMS bằng Python trực tiếp...", "<p>Hệ thống đang tổng hợp trực tiếp từ CMS và chuẩn bị bảng kết quả + file CSV...</p>");
   } else if (actionId === "inbound-today") {
     payload = { date: document.getElementById("in-inbound-date").value.trim() };
     showResultPanel("Đang tải thống kê kho...", "", "<p>Đang gọi CMS...</p>");
@@ -749,7 +859,9 @@ async function runReadAction(actionId) {
     payload = {
       year: Number(document.getElementById("in-ytd-year").value || 2026),
       to_month: Number(document.getElementById("in-ytd-month").value || 12),
+      force_refresh: Boolean(document.getElementById("in-ytd-refresh")?.checked),
     };
+    showResultPanel("Đang tổng hợp LN Debit & % Tỷ suất LN/DT...", "Đang đọc & khử trùng dữ liệu CMS bằng Python...", "<p>Đang tải các khối dữ liệu từ <code>ExportOrderFinish</code> và <code>Doanh thu tính VIP</code> (không lấy LN Dashboard)...</p>");
   }
 
   try {
@@ -759,12 +871,23 @@ async function runReadAction(actionId) {
     });
 
     if (res.async) {
-      toast(`Đã khởi chạy ngầm qua Antigravity (Job ${res.job.job_id})`, "ok");
-      showResultPanel(
-        res.job.title,
-        `Đang chạy ngầm qua Antigravity · Job ID: ${res.job.job_id}`,
-        `<p>Hệ thống đang chạy ngầm trong phiên Antigravity. Trạng thái sẽ tự động đẩy lên Realtime qua SSE.</p>`
-      );
+      const isPy = res.engine === "python" || res.job?.engine === "python";
+      if (isPy) {
+        toast(`Đang chạy Python trực tiếp (Job ${res.job.job_id})`, "ok");
+        showResultPanel(
+          res.job.title,
+          `Đang xử lý bằng Python... · Job ID: ${res.job.job_id}`,
+          `<p>Đang tính toán trực tiếp trên Python. Kết quả và nút tải CSV sẽ tự động hiển thị ngay khi xong.</p>`
+        );
+        pollPythonJob(res.job.job_id, actionId);
+      } else {
+        toast(`Đã khởi chạy ngầm qua Antigravity (Job ${res.job.job_id})`, "ok");
+        showResultPanel(
+          res.job.title,
+          `Đang chạy ngầm qua Antigravity · Job ID: ${res.job.job_id}`,
+          `<p>Hệ thống đang chạy ngầm trong phiên Antigravity. Trạng thái sẽ tự động đẩy lên Realtime.</p>`
+        );
+      }
       if (actionId === "daily-note") {
         document.getElementById("in-note-title").value = "";
         document.getElementById("in-note-content").value = "";
@@ -932,7 +1055,213 @@ function renderDirectActionResult(actionId, r, job) {
       </div>`,
       { summaryText: job.summary }
     );
+    return;
   }
+
+  if (actionId === "profit-vip-ytd") {
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Tổng KH phát sinh</div><div class="kpi-val">${fmtNum(r.customer_count)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đơn hoàn thành (Debit)</div><div class="kpi-val">${fmtNum(r.unique_orders)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng Doanh thu</div><div class="kpi-val">${fmtNum(r.total_revenue_vnd)} đ</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng LN Debit · Tỷ suất</div><div class="kpi-val green-text">${fmtNum(r.total_profit_debit_vnd)} đ (${esc(r.overall_margin_pct ?? 0)}%)</div></div>
+      </div>`;
+    const mRows = (r.monthly || [])
+      .map(
+        (m) => `
+      <tr>
+        <td><strong>${esc(m.label)}</strong></td>
+        <td class="num">${fmtNum(m.orders)}</td>
+        <td class="num">${fmtNum(m.revenue_vnd)}</td>
+        <td class="num"><strong>${fmtNum(m.profit_debit_vnd)}</strong></td>
+        <td class="num">${esc(m.margin_pct)}%</td>
+      </tr>`
+      )
+      .join("");
+    const cRows = (r.top_customers || [])
+      .slice(0, 50)
+      .map(
+        (c, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><strong>${esc(c.customer_code)}</strong></td>
+        <td>${esc(c.sale || "-")}</td>
+        <td class="num">${fmtNum(c.orders)}</td>
+        <td class="num">${fmtNum(c.revenue_vnd)}</td>
+        <td class="num"><strong>${fmtNum(c.profit_debit_vnd)}</strong></td>
+        <td class="num">${c.margin_pct !== null && c.margin_pct !== undefined ? `${esc(c.margin_pct)}%` : "-"}</td>
+      </tr>`
+      )
+      .join("");
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}
+      <h4>Theo từng tháng (nguồn Debit chuẩn, không lấy Dashboard)</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Tháng</th><th class="num">Số đơn</th><th class="num">Doanh thu (VNĐ)</th><th class="num">LN Debit (VNĐ)</th><th class="num">% LN / DT</th></tr></thead><tbody>${mRows}</tbody></table>
+      </div>
+      <h4>Top Khách hàng theo LN Debit (hiển thị tối đa 50/${fmtNum(r.customer_count)} KH — tải CSV để xem đủ)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Sale báo giá</th><th class="num">Số đơn</th><th class="num">Doanh thu</th><th class="num">LN Debit</th><th class="num">% LN/DT</th></tr></thead><tbody>${cRows}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "customer-awards") {
+    const mode = r.mode || "ranking";
+    if (mode === "milestone") {
+      const kpis = `
+        <div class="kpi-row">
+          <div class="kpi-box"><div class="kpi-lbl">Giai đoạn đặt hàng xong</div><div class="kpi-val">${esc(r.from_date)} - ${esc(r.to_date)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Tổng KH đạt mốc (&gt;= ${r.min_orders} đơn)</div><div class="kpi-val green-text">${fmtNum(r.total_qualified)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Nhóm 1 (đúng ${r.min_orders} đơn)</div><div class="kpi-val">${fmtNum(r.exact_count)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Nhóm 2 (từ ${Number(r.min_orders) + 1} đơn trở lên)</div><div class="kpi-val">${fmtNum(r.above_count)}</div></div>
+        </div>`;
+      const mkRows = (arr) =>
+        (arr || [])
+          .map(
+            (x, i) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${esc(x.customer_code)}</strong></td>
+            <td>${esc(x.masked_name || "-")}</td>
+            <td>${esc(x.vip)}</td>
+            <td>${esc(x.sale || "-")}</td>
+            <td class="num"><strong>${fmtNum(x.order_count)}</strong></td>
+            <td><code>${esc(x.order_codes)}</code></td>
+          </tr>`
+          )
+          .join("") || "<tr><td colspan='7' class='muted'>Không có khách hàng nào trong nhóm này.</td></tr>";
+      showResultPanel(
+        job.title,
+        r.summary || job.summary,
+        `${kpis}
+        <h4>Nhóm 1: Đúng ${r.min_orders} đơn (${fmtNum(r.exact_count)} KH)</h4>
+        <div class="table-wrap max-h" style="margin-bottom:14px">
+          <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th>Sale</th><th class="num">Số đơn</th><th>Danh sách mã đơn</th></tr></thead><tbody>${mkRows(r.group_exact)}</tbody></table>
+        </div>
+        <h4>Nhóm 2: Từ ${Number(r.min_orders) + 1} đơn trở lên (${fmtNum(r.above_count)} KH)</h4>
+        <div class="table-wrap max-h">
+          <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th>Sale</th><th class="num">Số đơn</th><th>Danh sách mã đơn</th></tr></thead><tbody>${mkRows(r.group_above)}</tbody></table>
+        </div>`,
+        { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+      );
+      return;
+    }
+
+    if (mode === "month_completed") {
+      const kpis = `
+        <div class="kpi-row">
+          <div class="kpi-box"><div class="kpi-lbl">Tháng hoàn thành</div><div class="kpi-val">${esc(r.month_check)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Đơn hoàn thành (đặt từ 01/10)</div><div class="kpi-val">${fmtNum(r.total_orders)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Số Khách hàng</div><div class="kpi-val">${fmtNum(r.total_customers)}</div></div>
+          <div class="kpi-box"><div class="kpi-lbl">Tổng Phí DV VIP</div><div class="kpi-val green-text">${fmtNum(r.total_fee_vnd)} đ</div></div>
+        </div>`;
+      const rows = (r.rows || [])
+        .map(
+          (x) => `
+        <tr>
+          <td>${x.rank}</td>
+          <td><strong>${esc(x.customer_code)}</strong></td>
+          <td>${esc(x.masked_name || "-")}</td>
+          <td>${esc(x.vip)}</td>
+          <td class="num"><strong>${fmtNum(x.orders)}</strong></td>
+          <td class="num">${fmtNum(x.weight_kg)}</td>
+          <td class="num">${esc(x.volume_m3)}</td>
+          <td class="num"><strong>${fmtNum(x.fee_vnd)}</strong></td>
+          <td><code>${esc(x.order_codes)}</code></td>
+        </tr>`
+        )
+        .join("");
+      showResultPanel(
+        job.title,
+        r.summary || job.summary,
+        `${kpis}<div class="table-wrap max-h"><table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th class="num">Số đơn</th><th class="num">Kg</th><th class="num">m³</th><th class="num">Phí DV VIP</th><th>Mã đơn hoàn thành</th></tr></thead><tbody>${rows}</tbody></table></div>`,
+        { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+      );
+      return;
+    }
+
+    // ranking or top_week
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Kỳ hoàn thành</div><div class="kpi-val">${esc(r.from_date)} - ${esc(r.to_date)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Đơn hợp lệ / Số KH</div><div class="kpi-val">${fmtNum(r.total_orders)} / ${fmtNum(r.total_customers)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Sản lượng (Kg / m³)</div><div class="kpi-val">${fmtNum(r.total_weight_kg)} / ${fmtNum(r.total_volume_m3)}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng Phí DV VIP</div><div class="kpi-val green-text">${fmtNum(r.total_fee_vnd)} đ</div></div>
+      </div>`;
+
+    let awardsHtml = "";
+    if ((r.awards || []).length) {
+      const awRows = r.awards
+        .map(
+          (a) => `
+        <tr>
+          <td><span class="badge badge-read">${esc(a.gift)}</span></td>
+          <td><strong>${esc(a.customer_code)}</strong></td>
+          <td>${esc(a.masked_name || "-")}</td>
+          <td>${esc(a.vip)}</td>
+          <td class="num">${fmtNum(a.orders)}</td>
+          <td class="num">${fmtNum(a.weight_kg)}</td>
+          <td class="num">${esc(a.volume_m3)}</td>
+          <td class="num"><strong>${fmtNum(a.fee_vnd)}</strong></td>
+        </tr>`
+        )
+        .join("");
+      awardsHtml = `
+        <h4>Danh sách giải thưởng (${r.awards.length} giải)</h4>
+        <div class="table-wrap" style="margin-bottom:14px">
+          <table class="data-table"><thead><tr><th>Giải thưởng</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th class="num">Đơn</th><th class="num">Kg</th><th class="num">m³</th><th class="num">Phí DV VIP</th></tr></thead><tbody>${awRows}</tbody></table>
+        </div>`;
+    }
+
+    const lbRows = (r.rows || [])
+      .slice(0, 50)
+      .map(
+        (x) => `
+      <tr>
+        <td>${x.rank}</td>
+        <td><strong>${esc(x.customer_code)}</strong></td>
+        <td>${esc(x.masked_name || "-")}</td>
+        <td>${esc(x.vip)}</td>
+        <td class="num">${fmtNum(x.orders)}</td>
+        <td class="num">${fmtNum(x.weight_kg)}</td>
+        <td class="num">${esc(x.volume_m3)}</td>
+        <td class="num"><strong>${fmtNum(x.fee_vnd)}</strong></td>
+        <td>${x.gift ? `<span class="badge badge-dry">${esc(x.gift)}</span>` : ""}</td>
+      </tr>`
+      )
+      .join("");
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}${awardsHtml}
+      <h4>Bảng Xếp Hạng chi tiết (hiển thị tối đa 50/${fmtNum(r.total_customers)} KH — tải CSV để xem đủ)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Tên KH (che)</th><th>VIP</th><th class="num">Tổng đơn</th><th class="num">Kg</th><th class="num">m³</th><th class="num">Phí DV VIP</th><th>Quà Tạm Tính</th></tr></thead><tbody>${lbRows}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  // Fallback for executed CMS write actions (sync-onedrive-done, clean-status9-eta, upgrade-vip-plus1)
+  const s = r.summary && typeof r.summary === "object" ? r.summary : r.counts || {};
+  const kpiBoxes =
+    s && typeof s === "object" && Object.keys(s).length
+      ? `<div class="kpi-row">${Object.entries(s)
+          .map(([k, v]) => `<div class="kpi-box"><div class="kpi-lbl">${esc(k)}</div><div class="kpi-val">${fmtNum(v)}</div></div>`)
+          .join("")}</div>`
+      : "";
+  showResultPanel(
+    job.title,
+    typeof r.summary === "string" ? r.summary : job.summary,
+    `${kpiBoxes}<pre style="max-height:320px;overflow:auto;background:#f8fafc;padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">${esc(JSON.stringify(r, null, 2).slice(0, 8000))}</pre>`,
+    { summaryText: job.summary, csvFile: r.csv_file || "" }
+  );
 }
 
 /* ---------------- 2-STEP WRITE ACTIONS ---------------- */
@@ -958,23 +1287,23 @@ async function runWriteDryRun(actionId) {
       body: JSON.stringify(payload),
     });
 
-    state.pendingConfirm = { actionId, confirmToken: res.confirm_token };
+    state.pendingConfirm = { actionId, confirmToken: res.confirm_token || "" };
     document.getElementById("confirm-write-title").textContent = `Xác nhận 2 bước: ${res.job.title}`;
 
     if (res.async) {
-      document.getElementById("confirm-write-body").innerHTML = `
-        <p>Đã gửi yêu cầu <strong>Dry-Run VIP+1</strong> sang Antigravity (Job <code>${esc(res.job.job_id)}</code>).</p>
-        <p class="muted">Sau khi kiểm tra file Dry-Run xuất ra trong Kho File Báo Cáo xong, bạn có thể bấm nút <strong>Xác nhận GHI THẬT</strong> bên dưới (hiệu lực 30 phút).</p>`;
+      const isPy = res.engine === "python" || res.job?.engine === "python";
+      if (isPy) {
+        document.getElementById("confirm-write-body").innerHTML = `
+          <p><strong>Đang chạy Dry-Run bằng Python...</strong> (Job <code>${esc(res.job.job_id)}</code>)</p>
+          <p class="muted">Đang quét VIP thực tế và gói đang có trên CMS, danh sách kiểm tra sẽ tự hiện ra sau vài giây...</p>`;
+        pollPythonJob(res.job.job_id, actionId, { isWriteDryRun: true });
+      } else {
+        document.getElementById("confirm-write-body").innerHTML = `
+          <p>Đã gửi yêu cầu <strong>Dry-Run</strong> sang Antigravity (Job <code>${esc(res.job.job_id)}</code>).</p>
+          <p class="muted">Sau khi kiểm tra file Dry-Run xuất ra trong Kho File Báo Cáo xong, bạn có thể bấm nút <strong>Xác nhận GHI THẬT</strong> bên dưới (hiệu lực 30 phút).</p>`;
+      }
     } else {
-      const r = res.result || {};
-      const s = r.summary || {};
-      const detailHtml = `
-        <div class="kpi-row">
-          ${Object.entries(s).map(([k, v]) => `<div class="kpi-box"><div class="kpi-lbl">${esc(k)}</div><div class="kpi-val">${fmtNum(v)}</div></div>`).join("")}
-        </div>
-        <p><strong>Tóm tắt:</strong> ${esc(res.job.summary)}</p>
-        <pre style="max-height:260px;overflow:auto;background:#f8fafc;padding:10px;border:1px solid #e2e8f0;border-radius:8px;font-size:12px;">${esc(JSON.stringify(r, null, 2).slice(0, 6000))}</pre>`;
-      document.getElementById("confirm-write-body").innerHTML = detailHtml;
+      document.getElementById("confirm-write-body").innerHTML = buildWriteConfirmHtml(actionId, res.job, res.result || {});
     }
 
     openModal("modal-confirm-write");
@@ -995,7 +1324,17 @@ document.getElementById("btn-confirm-execute").addEventListener("click", async (
     });
     state.pendingConfirm = null;
     closeModal("modal-confirm-write");
-    toast(`Đã kích hoạt GHI THẬT qua Antigravity (Job ${res.job.job_id})`, "ok");
+    if (res.engine === "python" || res.job?.engine === "python") {
+      toast(`Đã kích hoạt GHI THẬT bằng Python (Job ${res.job.job_id})`, "ok");
+      showResultPanel(
+        res.job.title,
+        `Đang thực thi GHI CMS bằng Python · Job ID: ${res.job.job_id}`,
+        `<p>Đang chạy trực tiếp trên server Python...</p>`
+      );
+      pollPythonJob(res.job.job_id, actionId, { isExecute: true });
+    } else {
+      toast(`Đã kích hoạt GHI THẬT (Job ${res.job.job_id})`, "ok");
+    }
     loadHealth();
     loadJobs();
   } catch (err) {
@@ -1300,6 +1639,8 @@ async function loadJobs() {
             : `<span class="badge badge-write">Lỗi</span>`;
         const cidBtn = j.conversation_id
           ? `<button class="btn btn-ghost btn-sm" onclick="viewConversation('${esc(j.conversation_id)}')">Xem log</button>`
+          : (j.engine === "python" || j.engine === "direct") && j.status === "DONE"
+          ? `<button class="btn btn-ghost btn-sm" onclick="viewPythonJobResult('${esc(j.job_id)}')">Xem kết quả</button>`
           : "";
         const fileBtn =
           j.files && j.files[0]

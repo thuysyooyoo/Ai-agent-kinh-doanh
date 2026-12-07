@@ -29,6 +29,7 @@ if str(BASE_DIR) not in sys.path:
 from services import antigravity_service as agy_svc
 from services import cms_service as cms_svc
 from services import job_store
+from services import python_actions as py_act
 
 VN_TZ = timezone(timedelta(hours=7))
 STATIC_DIR = BASE_DIR / "static"
@@ -229,6 +230,68 @@ def _launch_agentapi_job(
     return job
 
 
+def _launch_python_job(
+    action_id: str,
+    title: str,
+    mode: str,
+    params: Dict[str, Any],
+    worker_fn,
+    hold_write_lock: bool = False,
+) -> Dict[str, Any]:
+    """Run a direct Python background job with progress tracking and optional CMS write lock."""
+    job = job_store.create_job(
+        action_id=action_id,
+        title=title,
+        mode=mode,
+        engine="python",
+        params=params,
+    )
+    if hold_write_lock and not job_store.acquire_cms_write_lock(job["job_id"]):
+        job_store.update_job(
+            job["job_id"],
+            status="ERROR",
+            error="Đang có một lệnh GHI CMS khác đang chạy. Vui lòng đợi hoàn tất rồi thử lại.",
+        )
+        return job_store.get_job(job["job_id"]) or job
+
+    job_id = job["job_id"]
+
+    def _on_progress(msg: str) -> None:
+        job_store.update_job(job_id, summary=msg)
+
+    def _runner() -> None:
+        try:
+            res = worker_fn(_on_progress)
+            if not isinstance(res, dict):
+                res = {"ok": True, "data": res}
+            if res.get("ok") is False and action_id in ("sync-onedrive-done", "clean-status9-eta"):
+                err = res.get("message") or res.get("error") or "Thao tác thất bại"
+                job_store.update_job(job_id, status="ERROR", error=err, result=res)
+                return
+
+            files: List[str] = []
+            if res.get("csv_file"):
+                files.append(str(res["csv_file"]))
+            summary = str(res.get("summary") or "Hoàn tất xử lý bằng Python.")
+            confirm_meta = res.pop("_confirm_issue", None)
+            if isinstance(confirm_meta, dict):
+                tok = job_store.issue_confirm_token(
+                    confirm_meta["action_id"],
+                    confirm_meta["params"],
+                    summary=summary,
+                )
+                res["confirm_token"] = tok
+            job_store.update_job(job_id, status="DONE", summary=summary, result=res, files=files)
+        except Exception as exc:
+            job_store.update_job(job_id, status="ERROR", error=str(exc))
+        finally:
+            if hold_write_lock:
+                job_store.release_cms_write_lock(job_id)
+
+    threading.Thread(target=_runner, daemon=True).start()
+    return job
+
+
 async def api_run_action(request: Request):
     action_id = request.path_params.get("action_id", "")
     body = await _read_json(request)
@@ -258,10 +321,10 @@ async def api_run_action(request: Request):
             updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
             return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
 
-    # --- 2. READ: Customer Awards 2026 (4 hạng mục via Antigravity) ---
+    # --- 2. READ: Customer Awards 2026 (4 hạng mục via Direct Python) ---
     if action_id == "customer-awards":
         aw_mode = str(body.get("mode") or "ranking").strip()
-        model = str(body.get("model") or "flash").strip()
+        force_refresh = bool(body.get("force_refresh", False))
         today_str = datetime.now(VN_TZ).strftime("%d/%m/%Y")
 
         if aw_mode == "top_week":
@@ -269,14 +332,8 @@ async def api_run_action(request: Request):
             to_d = str(body.get("to_date") or today_str).strip()
             if not from_d:
                 return JSONResponse({"ok": False, "error": "Vui lòng nhập Từ ngày (dd/MM/yyyy) cho Top Tuần."}, status_code=400)
-            title = f"Customer Awards — Top Tuần ({from_d} → {to_d})"
-            prompt = (
-                f"Đọc skill tại C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Kết nối MCP mcp-cms-erk để tra cứu và tổng hợp TOP TUẦN: tìm các khách hàng có ĐƠN HOÀN THÀNH "
-                f"trong tuần từ {from_d} đến {to_d} có tổng Phí Dịch Vụ (VIP) cao nhất (loại trừ các đơn ngoại lệ trong skill "
-                f"và che tên > 50%). Xuất bảng xếp hạng Top Tuần và nêu rõ mã đơn hoàn thành của Top 1–3."
-            )
-            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d}
+            title = f"Customer Awards — Top Tuần ({from_d} -> {to_d})"
+            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d, "force_refresh": force_refresh}
         elif aw_mode == "milestone":
             from_d = str(body.get("from_date") or "").strip()
             to_d = str(body.get("to_date") or today_str).strip()
@@ -284,44 +341,25 @@ async def api_run_action(request: Request):
             note = str(body.get("milestone_note") or "").strip()
             if not from_d:
                 return JSONResponse({"ok": False, "error": "Vui lòng nhập Từ ngày cho Nhiệm vụ Chặng."}, status_code=400)
-            title = f"Customer Awards — Nhiệm vụ Chặng >= {min_ord} đơn ({from_d} → {to_d})"
-            prompt = (
-                f"Đọc kỹ Mục 2.2 và Mục 4 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Kết nối MCP mcp-cms-erk để lọc danh sách khách hàng hoàn thành nhiệm vụ chặng ({note or f'đạt từ {min_ord} đơn đặt hàng xong'}) "
-                f"có Ngày đặt hàng xong từ {from_d} đến {to_d} (không phân biệt đã hoàn thành hay đang vận chuyển, loại trừ đơn ngoại lệ & che tên > 50%). "
-                f"Trình bày rõ 2 nhóm: Nhóm 1 đúng {min_ord} đơn và Nhóm 2 từ {min_ord} đơn trở lên, kèm danh sách mã từng đơn; xuất file CSV vào C:\\Users\\thuyn\\Downloads."
-            )
-            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d, "min_orders": min_ord, "milestone_note": note}
+            title = f"Customer Awards — Nhiệm vụ Chặng >= {min_ord} đơn ({from_d} -> {to_d})"
+            params = {"mode": aw_mode, "from_date": from_d, "to_date": to_d, "min_orders": min_ord, "milestone_note": note, "force_refresh": force_refresh}
         elif aw_mode == "month_completed":
             month_check = str(body.get("month_check") or datetime.now(VN_TZ).strftime("%m/%Y")).strip()
             title = f"Customer Awards — Đơn hoàn thành tháng {month_check} (đặt từ 01/10/2026)"
-            prompt = (
-                f"Đọc skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Kết nối MCP mcp-cms-erk để thống kê số đơn hàng hoàn thành trong tháng kiểm tra {month_check} "
-                f"thỏa mãn ĐỒNG THỜI: Ngày đặt hàng xong bắt đầu từ 01/10/2026 trở đi VÀ Ngày hoàn thành nằm trong tháng {month_check} "
-                f"(loại trừ các đơn ngoại lệ ở Mục 2.2 và che tên > 50%). Tổng hợp số đơn hoàn thành theo từng Khách hàng, tổng phí DV VIP, kg, m³ và xuất CSV."
-            )
-            params = {"mode": aw_mode, "month_check": month_check}
+            params = {"mode": aw_mode, "month_check": month_check, "force_refresh": force_refresh}
         else:
             complete_to = str(body.get("complete_to_date") or today_str).strip()
             title = f"Customer Awards — Bảng Xếp Hạng tổng (đến {complete_to})"
-            prompt = (
-                f"Đọc skill tại C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Kết nối MCP mcp-cms-erk để xuất dữ liệu mới nhất và lập Bảng Xếp Hạng Customer Awards 2026 "
-                f"cho các đơn đặt hàng xong từ 01/10/2026 và hoàn thành đến hết ngày {complete_to}. "
-                f"Xuất duy nhất 1 file CSV chuẩn UTF-8 BOM vào C:\\Users\\thuyn\\Downloads và tóm tắt Top 3 + các giải kỷ lục."
-            )
-            params = {"mode": "ranking", "complete_to_date": complete_to}
+            params = {"mode": "ranking", "complete_to_date": complete_to, "force_refresh": force_refresh}
 
-        job = _launch_agentapi_job(
+        job = _launch_python_job(
             action_id=action_id,
             title=title,
             mode="READ",
             params=params,
-            prompt=prompt,
-            model=model,
+            worker_fn=lambda prog, m=aw_mode, p=params: py_act.run_customer_awards(m, p, on_progress=prog),
         )
-        return JSONResponse({"ok": True, "async": True, "job": job})
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
 
     # --- 3. READ: Hàng nhập kho hôm nay ---
     if action_id == "inbound-today":
@@ -420,32 +458,20 @@ async def api_run_action(request: Request):
             updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
             return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=500)
 
-    # --- 6. READ: Tổng hợp LN Debit & % Tỷ suất LN/DT (KHÔNG lấy Dashboard) ---
+    # --- 6. READ: Tổng hợp LN Debit & % Tỷ suất LN/DT (Direct Python, KHÔNG lấy Dashboard) ---
     if action_id == "profit-vip-ytd":
         now_vn = datetime.now(VN_TZ)
         year = int(body.get("year") or now_vn.year)
         to_month = int(body.get("to_month") or now_vn.month)
-        model = str(body.get("model") or "flash").strip()
-        prompt = (
-            f"Thực hiện tổng hợp Lợi nhuận CHUẨN DEBIT từ tháng 01/{year} đến hết tháng {to_month:02d}/{year} "
-            f"(TUYỆT ĐỐI KHÔNG lấy số liệu Dashboard /customer/ExportDbOrderProfit).\n"
-            f"Dùng Python gọi module CMSClient tại C:\\Users\\thuyn\\.gemini\\antigravity\\scratch\\mcp-cms-erk\\cms_client.py, "
-            f"chia block 10 ngày từ 01/01/{year} đến cuối tháng {to_month:02d}/{year}:\n"
-            f"1. Tải `/TrackRevenue/ExportOrderFinish` (tab=0) -> lấy Lợi nhuận chuẩn Debit theo từng Mã Đơn & Mã KH (khử trùng theo Mã Đơn).\n"
-            f"2. Tải `/report/ExportAnalysisReportCre` (cùng khoảng ngày) -> lấy Doanh thu theo từng Mã đơn (khử trùng theo Mã đơn) để tính tổng Doanh thu của từng Khách hàng.\n"
-            f"3. Xuất 1 file CSV UTF-8 BOM tại C:\\Users\\thuyn\\Downloads\\Tong_Hop_LN_Debit_Ty_Suat_{year}_M{to_month:02d}.csv gồm các cột: "
-            f"`Ma_KH`, `Sale_Bao_Gia`, `So_Don_Hoan_Thanh`, `Doanh_Thu_VND`, `Loi_Nhuan_Debit_VND`, `Ty_Suat_LN_Tren_DT_Pct` (= round(LN/DT*100, 2)).\n"
-            f"4. Báo cáo rõ: Tổng số KH, Tổng số đơn hoàn thành, Tổng Doanh thu (VNĐ), Tổng Lợi nhuận Debit (VNĐ), % Tỷ suất LN/DT toàn công ty và Top 10 KH."
-        )
-        job = _launch_agentapi_job(
+        force_refresh = bool(body.get("force_refresh", False))
+        job = _launch_python_job(
             action_id=action_id,
             title=f"Tổng hợp LN Debit & % Tỷ suất LN/DT ({year} đến T{to_month:02d})",
             mode="READ",
-            params={"year": year, "to_month": to_month, "model": model},
-            prompt=prompt,
-            model=model,
+            params={"year": year, "to_month": to_month, "force_refresh": force_refresh},
+            worker_fn=lambda prog, y=year, tm=to_month, fr=force_refresh: py_act.run_profit_debit_ytd(y, tm, force_refresh=fr, on_progress=prog),
         )
-        return JSONResponse({"ok": True, "async": True, "job": job})
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
 
     # --- 7. WRITE (2-STEP): Đồng bộ ổ DONE OneDrive -> TT 16 & 10 ---
     if action_id == "sync-onedrive-done":
@@ -499,25 +525,35 @@ async def api_run_action(request: Request):
                     status_code=400,
                 )
             p = verified["params"]
-            tg_flag = "true" if p.get("send_telegram", True) else "false"
-            prompt = (
-                f"Đọc C:/Users/thuyn/.gemini/config/skills/eureka-cms-kho-tu-dong/SKILL.md và chạy ngầm "
-                f"MCP tool eureka-cms-warehouse/cms_sync_onedrive_done_to_status16("
-                f"lookback_months={p['lookback_months']}, staff_id=5274, dry_run=false, send_telegram={tg_flag}). "
-                f"KHÔNG mở trình duyệt. Tóm tắt rõ số đơn đã chuyển 16, chuyển 10, loại trừ xe ghép và cảnh báo DEBIT=0đ."
-            )
-            job = _launch_agentapi_job(
+
+            def _exec_done(prog, params=p):
+                prog("Đang đối chiếu & cập nhật trạng thái CMS bằng Python...")
+                res = cms_svc.run_sync_onedrive_done(
+                    params["lookback_months"],
+                    dry_run=False,
+                    send_telegram=params.get("send_telegram", True),
+                )
+                s = res.get("summary") or {}
+                res["summary"] = (
+                    f"Đã đối chiếu {s.get('onedrive_total_orders', 0)} đơn DONE: "
+                    f"Chuyển Kho->16: {s.get('warehouse_moved_to_16', 0)} | "
+                    f"Chuyển ĐH->10: {s.get('order_moved_to_10', 0)} | "
+                    f"Loại xe nhiều TK: {s.get('excluded_multi_declaration', 0)} | "
+                    f"DEBIT=0đ: {s.get('zero_debit_warnings', 0)}."
+                )
+                return res
+
+            job = _launch_python_job(
                 action_id=action_id,
-                title=f"[CHẠY THẬT] Đối chiếu DONE OneDrive → CMS ({p['lookback_months']} tháng)",
+                title=f"[CHẠY THẬT] Đối chiếu DONE OneDrive -> CMS ({p['lookback_months']} tháng)",
                 mode="WRITE",
                 params=p,
-                prompt=prompt,
-                model="flash",
+                worker_fn=_exec_done,
                 hold_write_lock=True,
             )
             if job.get("status") == "ERROR":
                 return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
-            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+            return JSONResponse({"ok": True, "async": True, "engine": "python", "mode": "execute", "job": job})
 
     # --- 8. WRITE (2-STEP): Dọn TT 9 quá ETA -> TT 16 ---
     if action_id == "clean-status9-eta":
@@ -563,62 +599,65 @@ async def api_run_action(request: Request):
                     status_code=400,
                 )
             p = verified["params"]
-            tg_flag = "true" if p.get("send_telegram", False) else "false"
-            prompt = (
-                f"Đọc C:/Users/thuyn/.gemini/config/skills/eureka-cms-kho-tu-dong/SKILL.md và chạy ngầm "
-                f"MCP tool eureka-cms-warehouse/cms_process_status9_eta_overdue("
-                f"staff_id=5274, dry_run=false, send_telegram={tg_flag}). "
-                f"KHÔNG mở trình duyệt. Tóm tắt số đơn đã chuyển sang 16 và các xe ghép bị loại trừ."
-            )
-            job = _launch_agentapi_job(
+
+            def _exec_tt9(prog, params=p):
+                prog("Đang tạo phiếu giao & chuyển TT9 quá ETA sang 16 bằng Python...")
+                res = cms_svc.run_clean_status9_eta(
+                    dry_run=False,
+                    send_telegram=params.get("send_telegram", False),
+                )
+                s = res.get("summary") or {}
+                res["summary"] = (
+                    f"TT9 quá hạn ETA: {s.get('overdue_orders', 0)} đơn | "
+                    f"Đã chuyển 16: {s.get('moved_to_16', 0)} | "
+                    f"Loại xe nhiều TK: {s.get('excluded_multi_declaration', 0)}."
+                )
+                return res
+
+            job = _launch_python_job(
                 action_id=action_id,
-                title="[CHẠY THẬT] Dọn Trạng thái 9 quá ETA → 16",
+                title="[CHẠY THẬT] Dọn Trạng thái 9 quá ETA -> 16",
                 mode="WRITE",
                 params=p,
-                prompt=prompt,
-                model="flash",
+                worker_fn=_exec_tt9,
                 hold_write_lock=True,
             )
             if job.get("status") == "ERROR":
                 return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
-            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+            return JSONResponse({"ok": True, "async": True, "engine": "python", "mode": "execute", "job": job})
 
-    # --- 9. WRITE (2-STEP): Nâng hạng gói VIP+1 ---
+    # --- 9. WRITE (2-STEP): Nâng hạng gói VIP+1 (Direct Python) ---
     if action_id == "upgrade-vip-plus1":
         mode = str(body.get("mode") or "dry_run").strip().lower()
         csv_name = str(body.get("csv_file") or "").strip()
-        target_month = str(body.get("target_month") or "").strip()  # e.g. 12/2026
-        if not csv_name or not target_month:
-            return JSONResponse(
-                {"ok": False, "error": "Vui lòng chọn tên file CSV danh sách KH (trong Downloads) và Tháng hiệu lực (vd: 12/2026)."},
-                status_code=400,
-            )
-        csv_path = (DOWNLOADS_DIR / Path(csv_name).name).resolve()
-        if not csv_path.exists():
-            return JSONResponse({"ok": False, "error": f"Không tìm thấy file {csv_path}"}, status_code=404)
+        target_month = str(body.get("target_month") or "").strip()
 
         if mode == "dry_run":
-            prompt = (
-                f"Đọc kỹ Mục 5 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Thực hiện CHỈ ĐỌC (Dry-Run) kiểm tra nâng hạng gói VIP+1 cho danh sách khách hàng trong file {csv_path} "
-                f"cho kỳ tháng {target_month}. Tuyệt đối KHÔNG gọi /VipMonitor/AddMonitorVip. "
-                f"Phân loại rõ 4 nhóm: (a) Tạo mới đầu kỳ, (b) Bỏ qua đã phủ đủ hạn, (c) Tạo bù phần thiếu, (d) ELITE->ELITE+ nhập tay, "
-                f"và xuất file CSV DryRun vào Downloads."
-            )
-            token = job_store.issue_confirm_token(
-                action_id,
-                {"csv_path": str(csv_path), "target_month": target_month},
-                summary=f"Dry-run VIP+1 cho {csv_path.name} kỳ {target_month}",
-            )
-            job = _launch_agentapi_job(
+            if not csv_name or not target_month:
+                return JSONResponse(
+                    {"ok": False, "error": "Vui lòng chọn tên file CSV danh sách KH (trong Downloads) và Tháng hiệu lực (vd: 12/2026)."},
+                    status_code=400,
+                )
+            csv_path = (DOWNLOADS_DIR / Path(csv_name).name).resolve()
+            if not csv_path.exists():
+                return JSONResponse({"ok": False, "error": f"Không tìm thấy file {csv_path}"}, status_code=404)
+
+            def _vip_dry(prog, cp=csv_path, tm=target_month):
+                res = py_act.run_vip_upgrade_dry_run(cp, tm, on_progress=prog)
+                res["_confirm_issue"] = {
+                    "action_id": "upgrade-vip-plus1",
+                    "params": {"csv_path": str(cp), "target_month": tm, "plan_rows": res.get("plan_rows") or []},
+                }
+                return res
+
+            job = _launch_python_job(
                 action_id=action_id,
                 title=f"[Dry-Run] Nâng VIP+1 ({csv_path.name} · {target_month})",
                 mode="DRY_RUN",
                 params={"csv_path": str(csv_path), "target_month": target_month},
-                prompt=prompt,
-                model="flash",
+                worker_fn=_vip_dry,
             )
-            return JSONResponse({"ok": True, "async": True, "mode": "dry_run", "confirm_token": token, "job": job})
+            return JSONResponse({"ok": True, "async": True, "engine": "python", "mode": "dry_run", "job": job})
 
         elif mode == "execute":
             token = str(body.get("confirm_token") or "")
@@ -629,24 +668,17 @@ async def api_run_action(request: Request):
                     status_code=400,
                 )
             p = verified["params"]
-            prompt = (
-                f"Đọc kỹ Mục 5 của skill C:/Users/thuyn/.gemini/config/skills/eureka-customer-awards/SKILL.md. "
-                f"Chị Thúy đã duyệt Dry-Run. Hãy thực thi nâng hạng gói VIP+1 trên CMS (/VipMonitor/AddMonitorVip) "
-                f"cho danh sách khách hàng trong {p['csv_path']} kỳ {p['target_month']} (luôn kiểm tra chống trùng trước khi tạo, "
-                f"không tạo cho ELITE->ELITE+) và xuất file kết quả kèm ID bản ghi CMS vào Downloads."
-            )
-            job = _launch_agentapi_job(
+            job = _launch_python_job(
                 action_id=action_id,
                 title=f"[CHẠY THẬT] Nâng VIP+1 ({Path(p['csv_path']).name} · {p['target_month']})",
                 mode="WRITE",
-                params=p,
-                prompt=prompt,
-                model="flash",
+                params={"csv_path": p["csv_path"], "target_month": p["target_month"]},
+                worker_fn=lambda prog, pr=p.get("plan_rows") or [], tm=p["target_month"]: py_act.run_vip_upgrade_execute(pr, tm, on_progress=prog),
                 hold_write_lock=True,
             )
             if job.get("status") == "ERROR":
                 return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
-            return JSONResponse({"ok": True, "async": True, "mode": "execute", "job": job})
+            return JSONResponse({"ok": True, "async": True, "engine": "python", "mode": "execute", "job": job})
 
     return JSONResponse({"ok": False, "error": f"Không hỗ trợ action '{action_id}'."}, status_code=404)
 
