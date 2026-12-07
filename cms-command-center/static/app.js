@@ -56,6 +56,7 @@ const state = {
   sseConnected: false,
   sseFallbackTimer: null,
   pollTimer: null,
+  pollFailCount: 0,
   lastFingerprint: null,
   sseDebounce: null,
   reportDebounce: null,
@@ -379,13 +380,19 @@ async function pollFingerprintOnce() {
   if (!isConnectedMode()) return;
   try {
     const d = await apiFetch("/api/fingerprint");
+    state.pollFailCount = 0;
     const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
     setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`);
     if (state.lastFingerprint !== null && d.fingerprint !== state.lastFingerprint) {
       scheduleRealtimeRefresh();
     }
     state.lastFingerprint = d.fingerprint ?? null;
-  } catch (_) {}
+  } catch (_) {
+    state.pollFailCount += 1;
+    if (state.pollFailCount >= 3) {
+      setPill("pill-sse", "warn", `Realtime: <strong>Đang nối lại...</strong>`);
+    }
+  }
 }
 
 function startRealtimePollFallback() {
@@ -398,10 +405,17 @@ function connectRealtimeSSE() {
   if (!isConnectedMode()) return;
   stopRealtimeTimers();
   state.sseConnected = false;
+  state.pollFailCount = 0;
   if (state.eventSource) {
     try {
       state.eventSource.close();
     } catch (_) {}
+    state.eventSource = null;
+  }
+  // Cloudflare Quick Tunnel buffers/drops long-lived SSE streams; use fast /api/fingerprint polling directly over Bridge
+  if (isBridgeConnected()) {
+    startRealtimePollFallback();
+    return;
   }
   const es = new EventSource(apiUrl(withTokenQuery("/api/events")));
   state.eventSource = es;
@@ -1305,6 +1319,7 @@ async function disconnectBridge() {
   localStorage.removeItem(BRIDGE_TOKEN_KEY);
   stopRealtimeTimers();
   state.sseConnected = false;
+  state.pollFailCount = 0;
   state.lastFingerprint = null;
   if (state.eventSource) {
     try {
