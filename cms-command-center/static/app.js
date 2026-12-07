@@ -1390,7 +1390,7 @@ async function runReadAction(actionId) {
   } else if (actionId === "quantri-report-v22") {
     payload = {
       year: Number(document.getElementById("in-qt-v22-year").value || 2026),
-      to_month: Number(document.getElementById("in-qt-v22-tomonth").value || 11),
+      to_month: Number(document.getElementById("in-qt-v22-tomonth").value || 12),
       pkd: document.getElementById("in-qt-v22-pkd")?.value || "ALL",
       force_refresh: Boolean(document.getElementById("in-qt-v22-refresh")?.checked),
     };
@@ -2218,7 +2218,7 @@ function renderDirectActionResult(actionId, r, job) {
         <div class="kpi-box">
           <div class="kpi-lbl">Tỷ lệ Giữ chân &amp; Phễu L0 -&gt; L1</div>
           <div class="kpi-val">${ov.retention_pct !== null && ov.retention_pct !== undefined ? `${ov.retention_pct}%` : "-"} · ${ov.l0_l1_pct || 0}%</div>
-          <div class="muted">Lead L0-&gt;L1: <strong>${fmtNum(ov.l1_count || 0)}/${fmtNum(ov.l0_count || 0)}</strong> (Chuẩn: GC &gt;75%, L0-&gt;L1 &ge;5%)</div>
+          <div class="muted">Nguồn: CustomerCareReport CMS · Lead L0-&gt;L1: <strong>${fmtNum(ov.l1_count || 0)}/${fmtNum(ov.l0_count || 0)}</strong> (Chuẩn: GC &gt;75%, L0-&gt;L1 &ge;5%)</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-lbl">Nhân sự đạt &ge;40tr Lợi nhuận</div>

@@ -966,7 +966,7 @@ async def api_run_action(request: Request):
     if action_id == "quantri-report-v22":
         now_vn = datetime.now(VN_TZ)
         year = max(2024, min(2030, int(body.get("year") or now_vn.year)))
-        to_month = max(1, min(12, int(body.get("to_month") or 11)))
+        to_month = max(1, min(12, int(body.get("to_month") or now_vn.month)))
         pkd = str(body.get("pkd") or "ALL").strip() or "ALL"
         force_refresh = bool(body.get("force_refresh", False))
         job = _launch_python_job(

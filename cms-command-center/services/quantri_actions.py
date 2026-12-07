@@ -355,6 +355,104 @@ def _read_mgmt_p3_excel(month: int, year: int) -> List[Dict[str, Any]]:
 # MODULE A: NHAN SU & DANH GIA P3 PKD
 # ---------------------------------------------------------------------------
 
+def _resolve_order_pkd(od: Dict[str, Any], office_map: Dict[str, str]) -> str:
+    for field in ("sale_name", "lead_name", "user_source"):
+        name = str(od.get(field) or "").strip().lower()
+        if name and name in office_map:
+            return office_map[name]
+    return "Khác"
+
+
+def _aggregate_debit_orders(
+    orders_iter: Any,
+    office_map: Dict[str, str],
+) -> Dict[str, Any]:
+    """Aggregate CMS Debit Profit orders by PKD, Sale & Customer."""
+    def _empty_bucket() -> Dict[str, Any]:
+        return {
+            "profit": 0.0,
+            "vip_rev": 0.0,
+            "orders": 0,
+            "custs": set(),
+            "first_custs": set(),
+            "cust_profit": defaultdict(float),
+        }
+
+    pkd_map: Dict[str, Dict[str, Any]] = {k: _empty_bucket() for k in PKD_ORDER}
+    sale_map: Dict[str, Dict[str, Any]] = {}
+    cust_map: Dict[str, Dict[str, Any]] = {}
+
+    for od in orders_iter:
+        ccode = od["ccode"]
+        if not ccode:
+            continue
+        sale_name = od.get("sale_name") or "Chưa gắn Sale"
+        pkd = _resolve_order_pkd(od, office_map)
+        if pkd not in pkd_map:
+            pkd = "Khác"
+
+        vip_rev = float(od.get("vip_rev") or 0.0)
+        profit = float(od.get("profit") or 0.0)
+        is_first = bool(od.get("is_first"))
+
+        pb = pkd_map[pkd]
+        pb["profit"] += profit
+        pb["vip_rev"] += vip_rev
+        pb["orders"] += 1
+        pb["custs"].add(ccode)
+        pb["cust_profit"][ccode] += profit
+        if is_first:
+            pb["first_custs"].add(ccode)
+
+        sb = sale_map.get(sale_name)
+        if sb is None:
+            sb = {
+                "sale_name": sale_name,
+                "pkd": pkd,
+                "profit": 0.0,
+                "vip_rev": 0.0,
+                "orders": 0,
+                "custs": set(),
+                "first_custs": set(),
+                "cust_profit": defaultdict(float),
+            }
+            sale_map[sale_name] = sb
+        sb["profit"] += profit
+        sb["vip_rev"] += vip_rev
+        sb["orders"] += 1
+        sb["custs"].add(ccode)
+        sb["cust_profit"][ccode] += profit
+        if is_first:
+            sb["first_custs"].add(ccode)
+
+        cb = cust_map.get(ccode)
+        if cb is None:
+            cb = {
+                "ccode": ccode,
+                "sale_name": sale_name,
+                "pkd": pkd,
+                "profit": 0.0,
+                "vip_rev": 0.0,
+                "orders": 0,
+                "first_orders": 0,
+            }
+            cust_map[ccode] = cb
+        cb["profit"] += profit
+        cb["vip_rev"] += vip_rev
+        cb["orders"] += 1
+        if is_first:
+            cb["first_orders"] += 1
+        if sale_name != "Chưa gắn Sale":
+            cb["sale_name"] = sale_name
+            cb["pkd"] = pkd
+
+    return {
+        "by_pkd": pkd_map,
+        "by_sale": sale_map,
+        "by_cust": cust_map,
+    }
+
+
 def run_quantri_p3_pkd(
     month: int = 11,
     year: int = 2026,
@@ -370,21 +468,17 @@ def run_quantri_p3_pkd(
     y_sel = max(2024, min(2030, int(year or 2026)))
     pkd_clean = (pkd_filter or "ALL").strip() or "ALL"
 
-    prog(f"Đang tải phân bổ nhân sự PKD & dữ liệu Lợi nhuận T{m_sel:02d}/{y_sel} từ CMS...")
+    prog(f"Đang tải phân bổ nhân sự PKD & dữ liệu Debit chuẩn T{m_sel:02d}/{y_sel} từ CMS...")
     office_map = mkt_act.get_cms_user_office_map(force_refresh=force_refresh)
-    erk_mod = cms_svc.get_erk_module()
-    hist_rev = mkt_act._index_dslo_files(y_sel)
+    debit_orders, _ = mkt_act.load_cms_debit_orders(
+        y_sel, [m_sel], force_refresh=force_refresh, on_progress=prog
+    )
+    if not debit_orders:
+        raise RuntimeError(f"Không có dữ liệu Debit hoàn thành tháng {m_sel:02d}/{y_sel} trên CMS.")
+    curr_parsed = _aggregate_debit_orders(debit_orders.values(), office_map)
 
-    fp_curr = mkt_act._load_or_fetch_dslo_month(m_sel, y_sel, erk_mod, hist_rev, force_refresh=force_refresh)
-    if not fp_curr:
-        raise RuntimeError(f"Không tải được dữ liệu ExportDbOrderProfit tháng {m_sel:02d}/{y_sel} từ CMS.")
-    curr_parsed = _parse_dslo_pkd_and_sales(fp_curr, office_map)
-
-    prev_parsed: Optional[Dict[str, Any]] = None
-    if m_sel > 1:
-        fp_prev = mkt_act._load_or_fetch_dslo_month(m_sel - 1, y_sel, erk_mod, hist_rev, force_refresh=False)
-        if fp_prev:
-            prev_parsed = _parse_dslo_pkd_and_sales(fp_prev, office_map)
+    prog(f"Đang tải tỷ lệ giữ chân KH từ /customerreport/CustomerCareReport T{m_sel:02d}/{y_sel}...")
+    care_ret = mkt_act.fetch_cms_care_retention(m_sel, y_sel, force_refresh=force_refresh)
 
     prog(f"Đang quét phễu L0 -> L1 theo Sale/PKD cho T{m_sel:02d}/{y_sel}...")
     last_day = calendar.monthrange(y_sel, m_sel)[1]
@@ -420,9 +514,11 @@ def run_quantri_p3_pkd(
     tot_custs: set[str] = set()
     tot_new_custs: set[str] = set()
     tot_new_profit = 0.0
-    tot_prev_custs: set[str] = set()
 
     scope_stats: Dict[str, Dict[str, Any]] = {}
+    care_by_pkd = care_ret.get("by_pkd") or {}
+    care_by_sale = care_ret.get("by_sale") or {}
+
     for pkd_name in PKD_ORDER:
         pb = curr_parsed["by_pkd"][pkd_name]
         p_profit = pb["profit"]
@@ -432,8 +528,7 @@ def run_quantri_p3_pkd(
         p_new = pb["first_custs"]
         p_new_profit = sum(pb["cust_profit"][c] for c in p_new)
 
-        prev_c = prev_parsed["by_pkd"][pkd_name]["custs"] if prev_parsed else set()
-        ret_pct = round(len(p_custs & prev_c) / len(prev_c) * 100.0, 1) if prev_c else None
+        ret_pct = care_by_pkd.get(pkd_name)
 
         plan_month = round(plans[pkd_name]["plan_2026"] / 12.0)
         kpi_pct = round(p_profit / plan_month * 100.0, 1) if plan_month > 0 else 0.0
@@ -476,10 +571,9 @@ def run_quantri_p3_pkd(
         tot_custs |= p_custs
         tot_new_custs |= p_new
         tot_new_profit += p_new_profit
-        tot_prev_custs |= prev_c
 
     tot_plan_month = round(plans["Tổng công ty"]["plan_2026"] / 12.0)
-    tot_ret_pct = round(len(tot_custs & tot_prev_custs) / len(tot_prev_custs) * 100.0, 1) if tot_prev_custs else None
+    tot_ret_pct = care_ret.get("all")
     all_sales_active = [
         sb for sb in curr_parsed["by_sale"].values()
         if sb["sale_name"] != "Chưa gắn Sale" and sb["orders"] > 0
@@ -510,8 +604,7 @@ def run_quantri_p3_pkd(
     for sname, sb in curr_parsed["by_sale"].items():
         if not mkt_act._match_pkd_filter(sb["pkd"], pkd_clean):
             continue
-        prev_sc = prev_parsed["by_sale"].get(sname, {}).get("custs", set()) if prev_parsed else set()
-        s_ret = round(len(sb["custs"] & prev_sc) / len(prev_sc) * 100.0, 1) if prev_sc else None
+        s_ret = care_by_sale.get(sname.strip().lower())
         s_new_prof = sum(sb["cust_profit"][c] for c in sb["first_custs"])
         sl = l0_by_sale.get(sname, {"l0": 0, "l1": 0, "l2": 0})
         sl_conv = round(sl["l1"] / sl["l0"] * 100.0, 1) if sl["l0"] else None
@@ -706,7 +799,7 @@ def _autofit_sheet(ws: Any) -> None:
 
 def run_quantri_report_v22(
     year: int = 2026,
-    to_month: int = 11,
+    to_month: int = 12,
     pkd_filter: str = "ALL",
     force_refresh: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
@@ -716,15 +809,20 @@ def run_quantri_report_v22(
             on_progress(msg)
 
     y_sel = max(2024, min(2030, int(year or 2026)))
-    m_to = max(1, min(12, int(to_month or 11)))
+    m_to = max(1, min(12, int(to_month or 12)))
     pkd_clean = (pkd_filter or "ALL").strip() or "ALL"
 
-    prog(f"Đang nạp sơ đồ PKD & cấu trúc v22 cho {y_sel} (T01..T{m_to:02d})...")
+    prog(f"Đang nạp sơ đồ PKD & dữ liệu Debit chuẩn CMS cho {y_sel} (T01..T{m_to:02d})...")
     office_map = mkt_act.get_cms_user_office_map(force_refresh=force_refresh)
-    erk_mod = cms_svc.get_erk_module()
-    hist_rev = mkt_act._index_dslo_files(y_sel)
     v22_ref = _read_v22_reference()
     plans = v22_ref["plans"]
+
+    debit_orders, _ = mkt_act.load_cms_debit_orders(
+        y_sel, list(range(1, m_to + 1)), force_refresh=force_refresh, on_progress=prog
+    )
+    orders_by_month: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    for od in debit_orders.values():
+        orders_by_month[int(od["month"])].append(od)
 
     # Accumulators YTD
     pkd_ytd: Dict[str, Dict[str, Any]] = {
@@ -739,14 +837,11 @@ def run_quantri_report_v22(
     months_loaded = 0
 
     for mm in range(1, m_to + 1):
-        prog(f"Đang tổng hợp dữ liệu CMS T{mm:02d}/{y_sel} ({mm}/{m_to})...")
-        fp = mkt_act._load_or_fetch_dslo_month(
-            mm, y_sel, erk_mod, hist_rev, force_refresh=(force_refresh and mm == m_to)
-        )
-        if not fp:
+        m_orders_list = orders_by_month.get(mm, [])
+        if not m_orders_list:
             continue
         months_loaded += 1
-        parsed = _parse_dslo_pkd_and_sales(fp, office_map)
+        parsed = _aggregate_debit_orders(m_orders_list, office_map)
 
         m_profit = 0.0
         m_vip = 0.0
@@ -969,7 +1064,7 @@ def run_quantri_report_v22(
     ws1.title = "B2_Tong_Hop_PKD"
     ws1.append([f"BAO CAO KET QUA KINH DOANH YTD {y_sel} (T01 - T{m_to:02d}) | LOC: {pkd_clean} | FORMAT v22"])
     ws1["A1"].font = Font(name="Calibri", size=13, bold=True, color="0F2744")
-    ws1.append(["Luu y: Doanh so duoc tinh bang LOI NHUAN thuc te tren CMS (ExportDbOrderProfit Col 12)"])
+    ws1.append(["Luu y: Doanh so duoc tinh bang LOI NHUAN DEBIT CHUAN (DSdebitdonhanghoanthanh) tren CMS, khong dung Dashboard Profit"])
     ws1.append(["PKD", "So don", "KH Active", "KH Moi (-1)", "DT VIP (tham khao)", "Loi nhuan YTD", "Bien LN (%)", "TB thang YTD", "Ke hoach Nam 2026 (v22)", "Hoan thanh KH (%)", "Nen 10T/2025"])
     _style_header_row(ws1, 3, 11)
     for r in by_pkd_rows:

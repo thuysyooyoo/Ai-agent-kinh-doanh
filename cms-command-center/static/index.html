@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Eureka Command Center — Điều hành CMS &amp; Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207j" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207k" />
 </head>
 <body>
   <!-- LOGIN OVERLAY (Dùng chung tài khoản Supabase của Trang Ước tính giá) -->
@@ -333,7 +333,7 @@
             <div class="panel-head">
               <div>
                 <h2>Nhân sự &amp; Đánh giá P3 PKD</h2>
-                <p class="muted">Tổng hợp <strong>Lợi nhuận (Doanh số)</strong>, KH mới (đơn -1), Tỷ lệ giữ chân &amp; Phễu L0-&gt;L1 theo <strong>Phòng Kinh Doanh (PKD 1 / PKD 2 / PKD 3)</strong>, tự động chấm P3 Quản lý (GĐKD &amp; Trưởng PKD) đối chiếu file HR và bảng KPI từng Sale NVKD.</p>
+                <p class="muted">Tổng hợp <strong>Lợi nhuận Debit chuẩn (Doanh số)</strong>, KH mới (đơn -1), Tỷ lệ giữ chân từ <strong>CustomerCareReport CMS</strong> &amp; Phễu L0-&gt;L1 theo <strong>Phòng Kinh Doanh (PKD 1 / PKD 2 / PKD 3)</strong>, tự động chấm P3 Quản lý (GĐKD &amp; Trưởng PKD) đối chiếu file HR và bảng KPI từng Sale NVKD.</p>
               </div>
               <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
@@ -353,8 +353,8 @@
                   <option value="8">Tháng 8</option>
                   <option value="9">Tháng 9</option>
                   <option value="10">Tháng 10</option>
-                  <option value="11" selected>Tháng 11</option>
-                  <option value="12">Tháng 12</option>
+                  <option value="11">Tháng 11</option>
+                  <option value="12" selected>Tháng 12</option>
                 </select>
               </label>
               <label>Năm <input type="number" id="in-qt-p3-year" value="2026" min="2024" max="2030" /></label>
@@ -380,7 +380,7 @@
             <div class="panel-head">
               <div>
                 <h2>Báo cáo năm (format v22)</h2>
-                <p class="muted">Tổng hợp YTD trực tiếp từ CMS theo cấu trúc <strong>SO_LIEU_KE_HOACH_2027_v22</strong> (Doanh số = Lợi nhuận thực tế), so sánh Kế hoạch 2026 từng PKD, xu hướng T1-T12, phân tầng &amp; Top 25 KH, xếp hạng Sale YTD và xuất file <strong>Excel đa sheet (.xlsx)</strong>.</p>
+                <p class="muted">Tổng hợp YTD trực tiếp từ <strong>Debit chuẩn CMS (DSdebitdonhanghoanthanh)</strong> theo cấu trúc <strong>SO_LIEU_KE_HOACH_2027_v22</strong> (Doanh số = Lợi nhuận Debit thực tế), so sánh Kế hoạch 2026 từng PKD, xu hướng T1-T12, phân tầng &amp; Top 25 KH, xếp hạng Sale YTD và xuất file <strong>Excel đa sheet (.xlsx)</strong>.</p>
               </div>
               <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
@@ -401,8 +401,8 @@
                   <option value="8">Tháng 8</option>
                   <option value="9">Tháng 9</option>
                   <option value="10">Tháng 10</option>
-                  <option value="11" selected>Tháng 11</option>
-                  <option value="12">Tháng 12</option>
+                  <option value="11">Tháng 11</option>
+                  <option value="12" selected>Tháng 12</option>
                 </select>
               </label>
               <label>Lọc Phòng Kinh Doanh
@@ -485,8 +485,8 @@
                   <option value="8">Tháng 8</option>
                   <option value="9">Tháng 9</option>
                   <option value="10">Tháng 10</option>
-                  <option value="11" selected>Tháng 11</option>
-                  <option value="12">Tháng 12</option>
+                  <option value="11">Tháng 11</option>
+                  <option value="12" selected>Tháng 12</option>
                 </select>
               </label>
               <label>Năm <input type="number" id="in-mk-ch-year" value="2026" min="2024" max="2030" /></label>
@@ -579,7 +579,7 @@
             <div class="panel-head">
               <div>
                 <h2>KPI &amp; Đánh giá P3 Marketing</h2>
-                <p class="muted">Tự động trích xuất chỉ số thực tế từ <strong>CMS</strong> (Doanh số = <strong>Lợi nhuận thực tế</strong> toàn Cty &amp; MKT, KH mới, Lợi nhuận KH mới, Tỷ lệ giữ chân, Phễu L0 -&gt; L1) &amp; <strong>View TB Facebook / YouTube / TikTok</strong> để tự tính điểm P3 thực tế cho <strong>Hằng, Linh, Hương</strong> (kèm đối chiếu file Excel chấm tay).</p>
+                <p class="muted">Tự động trích xuất chỉ số thực tế từ <strong>CMS Debit chuẩn &amp; CustomerCareReport</strong> (Doanh số = <strong>Lợi nhuận Debit thực tế</strong> toàn Cty &amp; MKT, KH mới, Lợi nhuận KH mới, Tỷ lệ giữ chân chuẩn CMS, Phễu L0 -&gt; L1) &amp; <strong>View TB Facebook / YouTube / TikTok</strong> để tự tính điểm P3 thực tế cho <strong>Hằng, Linh, Hương</strong> (kèm đối chiếu file Excel chấm tay).</p>
               </div>
               <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
@@ -1228,6 +1228,6 @@
 
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207j"></script>
+  <script src="/static/app.js?v=20261207k"></script>
 </body>
 </html>

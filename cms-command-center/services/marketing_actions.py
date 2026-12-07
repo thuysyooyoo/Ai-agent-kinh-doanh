@@ -82,6 +82,10 @@ _OFFICE_MAP_LOCK = threading.Lock()
 _OFFICE_MAP_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
 _OFFICE_MAP_TTL_SEC = 600.0
 
+_CARE_RET_LOCK = threading.Lock()
+_CARE_RET_CACHE: Dict[Tuple[int, int], Dict[str, Any]] = {}
+_CARE_RET_TTL_SEC = 180.0
+
 
 def _normalize_pkd_label(office_name: str) -> str:
     low = (office_name or "").strip().lower()
@@ -1638,6 +1642,291 @@ def _parse_dslo_rows(fp: Path) -> Dict[str, Any]:
     }
 
 
+def fetch_cms_care_retention(
+    month: int,
+    year: int,
+    force_refresh: bool = False,
+) -> Dict[str, Any]:
+    """Fetch official retention metrics from CMS /customerreport/GetCareReport."""
+    ck = (int(year), int(month))
+    if not force_refresh:
+        with _CARE_RET_LOCK:
+            c = _CARE_RET_CACHE.get(ck)
+            if c and (time.time() - c["ts"] < _CARE_RET_TTL_SEC):
+                return c["data"]
+
+    def _query_one(label: str, office_id: str) -> Tuple[str, Dict[str, Any]]:
+        try:
+            cl = _get_cms_client()
+            resp = cl.session.post(
+                f"{cl.base_url}/customerreport/GetCareReport",
+                data={"year": str(year), "month": str(month), "officeId": office_id, "userId": ""},
+                timeout=25,
+            )
+            if resp.status_code == 200:
+                return label, (resp.json() or {})
+        except Exception:
+            pass
+        return label, {}
+
+    targets = [("ALL", ""), ("PKD 1", "2010"), ("PKD 2", "2011"), ("PKD 3", "2013")]
+    raw_results: Dict[str, Dict[str, Any]] = {}
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for lbl, js in pool.map(lambda it: _query_one(it[0], it[1]), targets):
+            raw_results[lbl] = js
+
+    def _extract_official_val(js: Dict[str, Any]) -> Optional[float]:
+        lr = js.get("listResult") or []
+        if not lr or not isinstance(lr[0], dict):
+            return None
+        vals = lr[0].get("ListValue") or []
+        for lv in vals:
+            if isinstance(lv, dict) and int(lv.get("Month") or 0) == int(month):
+                v = lv.get("Value")
+                return float(v) if v is not None else None
+        if vals and isinstance(vals[0], dict) and vals[0].get("Value") is not None:
+            return float(vals[0]["Value"])
+        return None
+
+    all_val = _extract_official_val(raw_results.get("ALL", {}))
+    by_pkd: Dict[str, Optional[float]] = {
+        "PKD 1": _extract_official_val(raw_results.get("PKD 1", {})),
+        "PKD 2": _extract_official_val(raw_results.get("PKD 2", {})),
+        "PKD 3": _extract_official_val(raw_results.get("PKD 3", {})),
+    }
+
+    by_sale: Dict[str, float] = {}
+    mkt_pct: Optional[float] = None
+    other_pct: Optional[float] = None
+    counts = {"friendly": 0, "stop": 0, "new": 0}
+
+    lr_all = (raw_results.get("ALL") or {}).get("listResult") or []
+    if lr_all and isinstance(lr_all[0], dict):
+        item0 = lr_all[0]
+        fr_list = ((item0.get("ListCusFriendly") or [{}])[0]).get("ListCus") or []
+        st_list = ((item0.get("ListCusStop") or [{}])[0]).get("ListCus") or []
+        nw_list = ((item0.get("ListCusNew") or [{}])[0]).get("ListCus") or []
+        counts = {"friendly": len(fr_list), "stop": len(st_list), "new": len(nw_list)}
+
+        mkt_f = sum(1 for c in fr_list if (c.get("MarketingFullName") or "").strip())
+        mkt_s = sum(1 for c in st_list if (c.get("MarketingFullName") or "").strip())
+        if (mkt_f + mkt_s) > 0:
+            mkt_pct = float(int(100 * mkt_f / (mkt_f + mkt_s)))
+
+        oth_f = sum(1 for c in fr_list if int(c.get("OfficeId") or 0) not in (2010, 2011, 2013))
+        oth_s = sum(1 for c in st_list if int(c.get("OfficeId") or 0) not in (2010, 2011, 2013))
+        if (oth_f + oth_s) > 0:
+            other_pct = float(int(100 * oth_f / (oth_f + oth_s)))
+
+        sale_counts: Dict[str, List[int]] = defaultdict(lambda: [0, 0])
+        for c in fr_list:
+            uname = _strip_emoji(c.get("UserFullName") or "").strip().lower()
+            if uname:
+                sale_counts[uname][0] += 1
+        for c in st_list:
+            uname = _strip_emoji(c.get("UserFullName") or "").strip().lower()
+            if uname:
+                sale_counts[uname][1] += 1
+        for uname, (f_cnt, s_cnt) in sale_counts.items():
+            if (f_cnt + s_cnt) > 0:
+                by_sale[uname] = float(int(100 * f_cnt / (f_cnt + s_cnt)))
+
+    by_pkd["Khác"] = other_pct
+    res = {
+        "all": all_val,
+        "by_pkd": by_pkd,
+        "mkt": mkt_pct,
+        "by_sale": by_sale,
+        "counts": counts,
+    }
+    if all_val is not None:
+        with _CARE_RET_LOCK:
+            _CARE_RET_CACHE[ck] = {"ts": time.time(), "data": res}
+    return res
+
+
+def load_cms_debit_orders(
+    year: int,
+    months: List[int],
+    force_refresh: bool = False,
+    on_progress: Optional[Callable[[str], None]] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, float]]:
+    """Load official CMS Debit Profit orders (DSdebitdonhanghoanthanh) + VIP Revenue (DSloinhuan Col 11)."""
+    from concurrent.futures import as_completed
+    from services import python_actions as py_act
+
+    now_vn = datetime.now(VN_TZ)
+    erk = cms_svc.get_erk_module()
+    cache_dir = EXPORTS_ROOT / f"debit_cache_{year}"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    hist_debit, hist_rev = ({}, {}) if force_refresh else py_act._index_existing_ytd_files(year)
+
+    month_set = {m for m in months if 1 <= int(m) <= 12}
+    # When loading an individual historical month, also check if next month's first chunk exists on disk
+    # because CMS exports by order window while salary completion date can fall in that month.
+    chunk_months = sorted(month_set)
+    debit_tasks: List[Tuple[int, str, str, Path, bool]] = []
+    rev_tasks: List[Tuple[int, Path, bool]] = []
+
+    for m in chunk_months:
+        is_closed = (year < now_vn.year) or (year == now_vn.year and m < now_vn.month)
+        last_day = calendar.monthrange(year, m)[1]
+        for s_d, e_d in (
+            (f"01/{m:02d}/{year}", f"10/{m:02d}/{year}"),
+            (f"11/{m:02d}/{year}", f"20/{m:02d}/{year}"),
+            (f"21/{m:02d}/{year}", f"{last_day:02d}/{m:02d}/{year}"),
+        ):
+            s_tag = datetime.strptime(s_d, "%d/%m/%Y").strftime("%Y%m%d")
+            e_tag = datetime.strptime(e_d, "%d/%m/%Y").strftime("%Y%m%d")
+            cpath = cache_dir / f"Debit_{s_tag}_{e_tag}.xlsx"
+            cached = None
+            if not force_refresh and is_closed:
+                if cpath.exists() and cpath.stat().st_size > 2000:
+                    cached = cpath
+                elif (s_d, e_d) in hist_debit and hist_debit[(s_d, e_d)].stat().st_size > 2000:
+                    cached = hist_debit[(s_d, e_d)]
+            debit_tasks.append((m, s_d, e_d, cached or cpath, cached is not None))
+
+        rpath = cache_dir / f"DbRev_{year}_M{m:02d}.xlsx"
+        rcached = None
+        if not force_refresh and is_closed:
+            if rpath.exists() and rpath.stat().st_size > 2000:
+                rcached = rpath
+            elif m in hist_rev and hist_rev[m].stat().st_size > 2000:
+                rcached = hist_rev[m]
+        rev_tasks.append((m, rcached or rpath, rcached is not None))
+
+    # Optional neighbor month+1 disk-only read so cross-boundary Ngày hoàn thành lương orders aren't missed
+    if len(chunk_months) == 1 and chunk_months[0] < 12 and not force_refresh:
+        nm = chunk_months[0] + 1
+        nld = calendar.monthrange(year, nm)[1]
+        for s_d, e_d in (
+            (f"01/{nm:02d}/{year}", f"10/{nm:02d}/{year}"),
+            (f"11/{nm:02d}/{year}", f"20/{nm:02d}/{year}"),
+            (f"21/{nm:02d}/{year}", f"{nld:02d}/{nm:02d}/{year}"),
+        ):
+            s_tag = datetime.strptime(s_d, "%d/%m/%Y").strftime("%Y%m%d")
+            e_tag = datetime.strptime(e_d, "%d/%m/%Y").strftime("%Y%m%d")
+            cpath = cache_dir / f"Debit_{s_tag}_{e_tag}.xlsx"
+            cached = cpath if (cpath.exists() and cpath.stat().st_size > 2000) else hist_debit.get((s_d, e_d))
+            if cached and cached.exists() and cached.stat().st_size > 2000:
+                debit_tasks.append((nm, s_d, e_d, cached, True))
+
+    def _fetch_debit(item: Tuple[int, str, str, Path, bool]) -> Tuple[int, Path]:
+        m, s_d, e_d, fp, use_cache = item
+        if use_cache:
+            return m, fp
+        c = erk.CMSClient(timeout=75)
+        res = c.export_revenue_finish_excel(s_d, e_d, cache_dir, fp.name, tab=0)
+        dl = Path(res["file_path"])
+        if dl != fp and dl.exists():
+            try:
+                dl.replace(fp)
+            except Exception:
+                return m, dl
+        return m, fp
+
+    def _fetch_rev(item: Tuple[int, Path, bool]) -> Tuple[int, Path]:
+        m, fp, use_cache = item
+        if use_cache:
+            return m, fp
+        c = erk.CMSClient(timeout=75)
+        res = c.export_customer_profit_excel(
+            year=year,
+            output_dir=cache_dir,
+            fallback_filename=fp.name,
+            month=m,
+        )
+        dl = Path(res["file_path"])
+        if dl != fp and dl.exists():
+            try:
+                dl.replace(fp)
+            except Exception:
+                return m, dl
+        return m, fp
+
+    total_steps = len(debit_tasks) + len(rev_tasks)
+    completed = 0
+    debit_files: List[Tuple[int, Path]] = []
+    rev_files: List[Tuple[int, Path]] = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futs = {pool.submit(_fetch_debit, it): ("debit", it[0]) for it in debit_tasks}
+        futs.update({pool.submit(_fetch_rev, it): ("rev", it[0]) for it in rev_tasks})
+        for fut in as_completed(futs):
+            kind, _ = futs[fut]
+            m, fp = fut.result()
+            if kind == "debit":
+                debit_files.append((m, fp))
+            else:
+                rev_files.append((m, fp))
+            completed += 1
+            if on_progress and (completed % 6 == 0 or completed == total_steps):
+                on_progress(f"Đang nạp dữ liệu Debit chuẩn CMS: {completed}/{total_steps} khối...")
+
+    rev_by_order: Dict[str, float] = {}
+    for _, fp in sorted(rev_files):
+        if not fp.exists():
+            continue
+        wb = openpyxl.load_workbook(fp, read_only=True, data_only=True)
+        ws = wb["LỢI NHUẬN ĐƠN"] if "LỢI NHUẬN ĐƠN" in wb.sheetnames else wb.active
+        for idx, row in enumerate(ws.iter_rows(values_only=True)):
+            if idx < 4 or len(row) < 12 or not row[1]:
+                continue
+            ocode = _strip_emoji(row[1]).strip()
+            if ocode and ocode not in rev_by_order:
+                rev_by_order[ocode] = _safe_float(row[11], 0.0)
+        wb.close()
+
+    raw_orders: Dict[str, Dict[str, Any]] = {}
+    for chunk_m, fp in sorted(debit_files):
+        if not fp.exists():
+            continue
+        wb = openpyxl.load_workbook(fp, read_only=True, data_only=True)
+        ws = wb["Đơn hàng hoàn thành"] if "Đơn hàng hoàn thành" in wb.sheetnames else wb.active
+        col_map: Dict[str, int] = {}
+        for idx, row in enumerate(ws.iter_rows(values_only=True)):
+            if idx == 3:
+                col_map = {str(x).strip(): j for j, x in enumerate(row) if x is not None}
+            elif idx >= 4 and col_map:
+                ord_idx = col_map.get("Mã Đơn", 6)
+                if ord_idx >= len(row) or not row[ord_idx]:
+                    continue
+                ocode = _strip_emoji(row[ord_idx]).strip()
+                if not ocode or ocode in raw_orders:
+                    continue
+                cust_idx = col_map.get("Khách hàng", 5)
+                ccode = (
+                    _strip_emoji(row[cust_idx]).strip().upper()
+                    if cust_idx < len(row) and row[cust_idx]
+                    else ocode.split("-")[0].strip().upper()
+                )
+                sale = _strip_emoji(row[col_map.get("Báo giá", 2)] or "").strip() if col_map.get("Báo giá", 2) < len(row) else ""
+                lead = _strip_emoji(row[col_map.get("Trưởng nhóm báo giá", 3)] or "").strip() if col_map.get("Trưởng nhóm báo giá", 3) < len(row) else ""
+                src_u = _strip_emoji(row[col_map.get("User nguồn", 1)] or "").strip() if col_map.get("User nguồn", 1) < len(row) else ""
+                mkt = _strip_emoji(row[col_map.get("Marketing", 4)] or "").strip() if col_map.get("Marketing", 4) < len(row) else ""
+                ln_idx = col_map.get("Lợi nhuận", len(row) - 1)
+                profit = _safe_float(row[ln_idx] if ln_idx < len(row) else 0, 0.0)
+                dt_idx = col_map.get("Ngày hoàn thành lương", 9)
+                dt_val = py_act._parse_dt(row[dt_idx]) if dt_idx < len(row) else None
+                ord_m = dt_val.month if (dt_val and dt_val.year == year) else chunk_m
+                raw_orders[ocode] = {
+                    "ocode": ocode,
+                    "ccode": ccode,
+                    "month": ord_m,
+                    "sale_name": sale or src_u or "Chưa gắn Sale",
+                    "lead_name": lead,
+                    "user_source": src_u,
+                    "mkt_owner": mkt,
+                    "profit": profit,
+                    "vip_rev": rev_by_order.get(ocode, 0.0),
+                    "is_first": ocode.endswith("-1"),
+                }
+        wb.close()
+
+    debit_orders = {k: v for k, v in raw_orders.items() if v["month"] in month_set}
+    return debit_orders, rev_by_order
+
+
 def _fetch_cms_monthly_business_metrics(
     month: int,
     year: int,
@@ -1655,42 +1944,70 @@ def _fetch_cms_monthly_business_metrics(
             if c and (time.time() - c["ts"] < _CMS_BIZ_TTL_SEC):
                 return c["data"]
 
-    erk_mod = cms_svc.get_erk_module()
-    hist_rev = _index_dslo_files(year)
+    prog(f"Đang tải Lợi nhuận Debit chuẩn & Tỷ lệ giữ chân CMS T{month:02d}/{year}...")
+    debit_orders, _ = load_cms_debit_orders(year, [month], force_refresh=force_refresh, on_progress=prog)
 
-    prog(f"Đang tải doanh số công ty & khách hàng tháng {month:02d}/{year} từ CMS...")
-    fp_curr = _load_or_fetch_dslo_month(month, year, erk_mod, hist_rev, force_refresh=force_refresh)
-    curr_stats = _parse_dslo_rows(fp_curr) if fp_curr else {
-        "company_revenue_vnd": 0,
-        "company_vip_revenue_vnd": 0,
-        "company_orders": 0,
-        "company_custs": set(),
-        "company_new_cust_count": 0,
-        "company_new_cust_rev_vnd": 0,
-        "mkt_revenue_vnd": 0,
-        "mkt_vip_revenue_vnd": 0,
-        "mkt_orders": 0,
-        "mkt_custs": set(),
-        "mkt_new_cust_count": 0,
-        "mkt_new_cust_rev_vnd": 0,
-        "mkt_staff_rev": {},
+    comp_rev = 0.0
+    comp_vip = 0.0
+    comp_orders = 0
+    comp_custs: set[str] = set()
+    first_comp_custs: set[str] = set()
+    rev_by_comp_cust: Dict[str, float] = defaultdict(float)
+
+    mkt_rev = 0.0
+    mkt_vip = 0.0
+    mkt_orders = 0
+    mkt_custs: set[str] = set()
+    first_mkt_custs: set[str] = set()
+    rev_by_mkt_cust: Dict[str, float] = defaultdict(float)
+    mkt_staff_rev: Dict[str, float] = defaultdict(float)
+
+    for od in debit_orders.values():
+        ccode = od["ccode"]
+        profit = od["profit"]
+        vip_rev = od["vip_rev"]
+        is_first = od["is_first"]
+        mkt_owner = od["mkt_owner"]
+
+        comp_rev += profit
+        comp_vip += vip_rev
+        comp_orders += 1
+        comp_custs.add(ccode)
+        rev_by_comp_cust[ccode] += profit
+        if is_first:
+            first_comp_custs.add(ccode)
+
+        if mkt_owner:
+            mkt_rev += profit
+            mkt_vip += vip_rev
+            mkt_orders += 1
+            mkt_custs.add(ccode)
+            rev_by_mkt_cust[ccode] += profit
+            mkt_staff_rev[mkt_owner] += profit
+            if is_first:
+                first_mkt_custs.add(ccode)
+
+    curr_stats = {
+        "company_revenue_vnd": round(comp_rev),
+        "company_vip_revenue_vnd": round(comp_vip),
+        "company_orders": comp_orders,
+        "company_custs": comp_custs,
+        "company_new_cust_count": len(first_comp_custs),
+        "company_new_cust_rev_vnd": round(sum(rev_by_comp_cust[c] for c in first_comp_custs)),
+        "mkt_revenue_vnd": round(mkt_rev),
+        "mkt_vip_revenue_vnd": round(mkt_vip),
+        "mkt_orders": mkt_orders,
+        "mkt_custs": mkt_custs,
+        "mkt_new_cust_count": len(first_mkt_custs),
+        "mkt_new_cust_rev_vnd": round(sum(rev_by_mkt_cust[c] for c in first_mkt_custs)),
+        "mkt_staff_rev": dict(sorted(mkt_staff_rev.items(), key=lambda x: -x[1])),
     }
 
-    prev_stats = None
-    if month > 1:
-        fp_prev = _load_or_fetch_dslo_month(month - 1, year, erk_mod, hist_rev, force_refresh=False)
-        if fp_prev:
-            prev_stats = _parse_dslo_rows(fp_prev)
-
-    comp_retention_pct: Optional[float] = None
-    mkt_retention_pct: Optional[float] = None
-    if prev_stats:
-        p_comp = prev_stats["company_custs"]
-        if p_comp:
-            comp_retention_pct = round(len(curr_stats["company_custs"] & p_comp) / len(p_comp) * 100.0, 1)
-        p_mkt = prev_stats["mkt_custs"]
-        if p_mkt:
-            mkt_retention_pct = round(len(curr_stats["mkt_custs"] & p_mkt) / len(p_mkt) * 100.0, 1)
+    care_ret = fetch_cms_care_retention(month, year, force_refresh=force_refresh)
+    comp_retention_pct: Optional[float] = care_ret.get("all")
+    mkt_retention_pct: Optional[float] = care_ret.get("mkt")
+    if mkt_retention_pct is None:
+        mkt_retention_pct = comp_retention_pct
 
     # Also call CMS Dashboard /customer/GetDbCustomerNew for official CMS new customer count
     cms_db_new_cust = 0
@@ -2197,7 +2514,7 @@ def run_marketing_p3(
     live_metrics = [
         {
             "metric": "Doanh số (= Lợi nhuận) toàn Công ty trong tháng",
-            "source": "CMS ExportDbOrderProfit (Cột Lợi nhuận)",
+            "source": "CMS Debit chuẩn (DSdebitdonhanghoanthanh)",
             "actual_display": f"{cms_biz['company_revenue_vnd']:,.0f} đ ({cms_biz['company_orders']:,} đơn)",
             "target_display": "Đối chiếu toàn cty",
             "status": "Thực tế CMS",
@@ -2205,7 +2522,7 @@ def run_marketing_p3(
         },
         {
             "metric": "Doanh số (= Lợi nhuận) từ Marketing trong tháng",
-            "source": "CMS (Cột Lợi nhuận, có gắn Marketing)",
+            "source": "CMS Debit chuẩn (Cột Marketing có gắn tên)",
             "actual_display": f"{cms_biz['mkt_revenue_vnd']:,.0f} đ ({cms_biz['mkt_orders']} đơn)",
             "target_display": f"{targets['target_mkt_revenue']:,.0f} đ",
             "status": _status_vs(cms_biz["mkt_revenue_vnd"], targets["target_mkt_revenue"]),
@@ -2229,19 +2546,19 @@ def run_marketing_p3(
         },
         {
             "metric": "Doanh số (= Lợi nhuận) KH mới tạo ra trong tháng (Toàn cty / MKT)",
-            "source": "CMS ExportDbOrderProfit (Đơn KH -1, Cột Lợi nhuận)",
+            "source": "CMS Debit chuẩn (Đơn KH -1)",
             "actual_display": f"MKT: {cms_biz['mkt_new_cust_rev_vnd']:,.0f} đ | Toàn cty: {cms_biz['company_new_cust_rev_vnd']:,.0f} đ",
             "target_display": f"MKT >= {targets['target_new_mkt_revenue']:,.0f} đ",
             "status": _status_vs(cms_biz["mkt_new_cust_rev_vnd"], targets["target_new_mkt_revenue"]),
-            "note": "Tổng Lợi nhuận thực tế từ các KH có đơn đầu tiên (-1) trong tháng",
+            "note": "Tổng Lợi nhuận Debit thực tế từ các KH có đơn đầu tiên (-1) trong tháng",
         },
         {
-            "metric": "Tỷ lệ giữ chân Khách hàng (vs tháng trước)",
-            "source": "CMS Cohort Tháng T vs T-1",
+            "metric": "Tỷ lệ giữ chân Khách hàng",
+            "source": "CMS CustomerCareReport (/customerreport/GetCareReport)",
             "actual_display": f"MKT: {ret_mkt_txt} | Toàn cty: {ret_comp_txt}",
             "target_display": f"{targets['target_retention_pct']}%",
             "status": _status_vs(cms_biz.get("mkt_retention_pct"), targets["target_retention_pct"]),
-            "note": "% KH có đơn tháng trước tiếp tục có đơn tháng này",
+            "note": "Công thức CMS: 100 * KH thân thiết / (KH thân thiết + KH tạm dừng)",
         },
         {
             "metric": "Số L0 mới tạo -> L1 (Chuyển TK chính thức) & Tỷ lệ",
