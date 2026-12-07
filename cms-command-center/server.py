@@ -926,13 +926,18 @@ async def api_run_action(request: Request):
 
     # --- 18. READ (Chặng 3): KPI & Đánh giá P3 Marketing (Hằng, Linh, Hương) ---
     if action_id == "marketing-p3":
-        month = max(6, min(12, int(body.get("month") or 10)))
+        now_vn = datetime.now(VN_TZ)
+        month = max(1, min(12, int(body.get("month") or 11)))
+        year = max(2024, min(2030, int(body.get("year") or now_vn.year)))
+        force_refresh = bool(body.get("force_refresh", False))
         job = _launch_python_job(
             action_id=action_id,
-            title=f"KPI & Đánh giá P3 Marketing (T{month:02d}/2026)",
+            title=f"KPI & Đánh giá P3 Marketing (T{month:02d}/{year})",
             mode="READ",
-            params={"month": month},
-            worker_fn=lambda prog, m=month: mkt_act.run_marketing_p3(month=m, on_progress=prog),
+            params={"month": month, "year": year, "force_refresh": force_refresh},
+            worker_fn=lambda prog, m=month, y=year, fr=force_refresh: mkt_act.run_marketing_p3(
+                month=m, year=y, force_refresh=fr, on_progress=prog
+            ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
 

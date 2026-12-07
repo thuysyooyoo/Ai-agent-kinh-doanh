@@ -1,15 +1,19 @@
-"""Direct Python engines for Chặng 3 (Marketing): Channels, L0->L1 Funnel, Sale Ranking, P3 Marketing."""
+"""Direct Python engines for Chặng 3 (Marketing): Live Channels, L0->L1 Funnel, Sale Ranking & Auto-Scored P3 Marketing."""
 
 from __future__ import annotations
 
 import calendar
 import csv
+import io
+import json
 import re
 import statistics
 import sys
 import threading
 import time
+import xml.etree.ElementTree as ET
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -20,11 +24,17 @@ import requests
 VN_TZ = timezone(timedelta(hours=7))
 BASE_DIR = Path(__file__).resolve().parent.parent
 AI_AGENT2_ENV = Path(r"D:\AI AGENT THUY\AI Agent 2\.env")
+AI_AGENT2_CLAUDE_ENV = Path(r"D:\AI AGENT THUY\AI Agent 2 - claude\.env")
 MKT_2026_DIR = Path(
     r"C:\Users\thuyn\OneDrive - EUREKA TRADE AND IMPORT EXPORT COMPANY LIMITED\Phòng Marketing - Eureka - Marketing - Eureka\1. Báo cáo Marketing\BÁO CÁO 2026"
 )
 DOWNLOADS_DIR = Path.home() / "Downloads"
+EXPORTS_ROOT = DOWNLOADS_DIR / "cms_erk_exports"
 META_GRAPH_URL = "https://graph.facebook.com/v19.0"
+
+GSHEET_TIKTOK_ID = "12xJjnXpfaRXUaz6tHmd8YKkBw-_iHnHDFEf7PU1PfuM"
+GSHEET_YOUTUBE_ID = "1FgZBHSItUXO1MgvZdmwos3JWfmHifW1ptjjB0V3xAFg"
+GSHEET_FACEBOOK_ID = "1qPSqVVC-xyp-8i4lMRRetLnfpdumvxrmr9q7TmCNzVE"
 
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
@@ -60,6 +70,14 @@ _FUNNEL_LOCK = threading.Lock()
 _FUNNEL_CACHE: Dict[Tuple[str, str], Dict[str, Any]] = {}
 _FUNNEL_TTL_SEC = 60.0
 
+_SOCIAL_LOCK = threading.Lock()
+_SOCIAL_CACHE: Dict[Tuple[str, int, int], Dict[str, Any]] = {}
+_SOCIAL_TTL_SEC = 180.0
+
+_CMS_BIZ_LOCK = threading.Lock()
+_CMS_BIZ_CACHE: Dict[Tuple[int, int], Dict[str, Any]] = {}
+_CMS_BIZ_TTL_SEC = 180.0
+
 _EMOJI_RE = re.compile(
     "[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F\u200d]+",
     flags=re.UNICODE,
@@ -75,9 +93,25 @@ def _safe_float(val: Any, default: float = 0.0) -> float:
         return default
     if isinstance(val, (int, float)):
         return float(val)
-    s = str(val).strip().replace(",", "").replace(" ", "")
+    s = str(val).strip().replace(" ", "")
     if not s or s in ("-", "--") or s.startswith("#"):
         return default
+    # Handle Vietnamese formatted numbers like "336.225" vs "679,0" vs "1,234.5"
+    if "," in s and "." in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        parts = s.split(",")
+        if len(parts) == 2 and len(parts[1]) <= 2:
+            s = s.replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "." in s:
+        parts = s.split(".")
+        if len(parts) >= 2 and all(len(p) == 3 for p in parts[1:]):
+            s = "".join(parts)
     try:
         return float(s)
     except Exception:
@@ -138,6 +172,37 @@ def _parse_vn_date(s: str, default: Optional[datetime] = None) -> datetime:
     raise ValueError(f"Định dạng ngày không hợp lệ: '{txt}' (cần dd/MM/yyyy).")
 
 
+def _parse_flex_date(val: Any) -> Optional[datetime]:
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    # Strip timezone suffix if ISO e.g. 2026-12-07T10:00:00+0000
+    s_iso = re.sub(r"([+-]\d{2}:?\d{2}|Z)$", "", s)
+    for cand in (s, s_iso):
+        for fmt in (
+            "%d/%m/%Y %H:%M:%S",
+            "%d/%m/%Y %H:%M",
+            "%d/%m/%Y",
+            "%m/%d/%Y %H:%M:%S",
+            "%m/%d/%Y %H:%M",
+            "%m/%d/%Y",
+            "%Y-%m-%dT%H:%M:%S",
+            "%Y-%m-%d %H:%M:%S",
+            "%Y-%m-%d",
+            "%b %d, %Y",
+            "%B %d, %Y",
+        ):
+            try:
+                return datetime.strptime(cand, fmt)
+            except ValueError:
+                pass
+    return None
+
+
 def _norm_phone_code(val: Any) -> str:
     digits = re.sub(r"\D+", "", str(val or ""))
     if not digits:
@@ -149,22 +214,23 @@ def _norm_phone_code(val: Any) -> str:
     return digits
 
 
-def _load_env_file(path: Path) -> Dict[str, str]:
+def _load_merged_env() -> Dict[str, str]:
     out: Dict[str, str] = {}
-    if not path.exists():
-        return out
-    try:
-        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            s = line.strip()
-            if not s or s.startswith("#") or "=" not in s:
-                continue
-            k, _, v = s.partition("=")
-            key = k.strip()
-            val = v.strip().strip('"').strip("'")
-            if key and val:
-                out[key] = val
-    except Exception:
-        pass
+    for path in (AI_AGENT2_CLAUDE_ENV, AI_AGENT2_ENV):
+        if not path.exists():
+            continue
+        try:
+            for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                s = line.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                k, _, v = s.partition("=")
+                key = k.strip()
+                val = v.strip().strip('"').strip("'")
+                if key and val and key not in out:
+                    out[key] = val
+        except Exception:
+            pass
     return out
 
 
@@ -177,6 +243,423 @@ def _get_cms_client():
             "Phiên CMS đã hết hạn hoặc chưa đăng nhập. Vui lòng bấm 'Cập nhật Cookie CMS' ở thanh trên."
         )
     return client
+
+
+def _fetch_gsheet_csv(sheet_id: str) -> List[List[str]]:
+    try:
+        r = requests.get(
+            f"https://docs.google.com/spreadsheets/d/{sheet_id}/export?format=csv",
+            timeout=12,
+        )
+        r.encoding = "utf-8"
+        if r.status_code == 200 and not r.text.lstrip().startswith("<"):
+            return list(csv.reader(io.StringIO(r.text)))
+    except Exception:
+        pass
+    return []
+
+
+def _read_excel_row_view_avg(row_keyword: str, month: int) -> Optional[float]:
+    hang_file = MKT_2026_DIR / "BÁO CÁO MKT 2026 - Hằng.xlsx"
+    if not hang_file.exists():
+        return None
+    wb = openpyxl.load_workbook(hang_file, data_only=True, read_only=True)
+    try:
+        if "BẢNG THEO DÕI MỤC TIÊU" not in wb.sheetnames:
+            return None
+        ws = wb["BẢNG THEO DÕI MỤC TIÊU"]
+        in_actual = False
+        for r in ws.iter_rows(values_only=True):
+            c0 = _strip_emoji(r[0] or "").lower()
+            if "số đạt được" in c0:
+                in_actual = True
+                continue
+            if in_actual and (c0.startswith("tổng") or c0.startswith("tỉ lệ")):
+                break
+            if in_actual and row_keyword in c0:
+                if month < len(r) and r[month] is not None:
+                    v = _safe_float(r[month], default=-1.0)
+                    return round(v, 1) if v > 0 else None
+    finally:
+        wb.close()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Live Social Platform Fetchers (Facebook Meta API, YouTube, TikTok)
+# ---------------------------------------------------------------------------
+
+def _fetch_facebook_monthly_live(month: int, year: int, force_refresh: bool = False) -> Dict[str, Any]:
+    ck = ("fb", year, month)
+    if not force_refresh:
+        with _SOCIAL_LOCK:
+            c = _SOCIAL_CACHE.get(ck)
+            if c and (time.time() - c["ts"] < _SOCIAL_TTL_SEC):
+                return c["data"]
+
+    env_vars = _load_merged_env()
+    token = env_vars.get("META_ACCESS_TOKEN", "")
+    page_id = env_vars.get("META_PAGE_ID", "")
+    if not token or not page_id:
+        return {"ok": False, "error": "Chưa cấu hình META_ACCESS_TOKEN hoặc META_PAGE_ID.", "avg_views": None}
+
+    last_day = calendar.monthrange(year, month)[1]
+    start = f"{year}-{month:02d}-01"
+    until_dt = (datetime(year, month, last_day) + timedelta(days=1)).strftime("%Y-%m-%d")
+
+    try:
+        r_page = requests.get(
+            f"{META_GRAPH_URL}/{page_id}",
+            params={
+                "access_token": token,
+                "fields": "access_token,name,fan_count,followers_count,new_like_count,talking_about_count",
+            },
+            timeout=12,
+        )
+        p_data = r_page.json()
+        if "error" in p_data:
+            return {"ok": False, "error": p_data["error"].get("message") or "Meta API từ chối token", "avg_views": None}
+
+        page_token = p_data.get("access_token") or token
+        ins_vals: Dict[str, int] = {}
+        for metric in ("page_post_engagements", "page_views_total", "page_media_view", "page_video_views"):
+            try:
+                ri = requests.get(
+                    f"{META_GRAPH_URL}/{page_id}/insights",
+                    params={
+                        "access_token": page_token,
+                        "metric": metric,
+                        "period": "day",
+                        "since": start,
+                        "until": until_dt,
+                    },
+                    timeout=10,
+                ).json()
+                vals = ((ri.get("data") or [{}])[0].get("values") or [])
+                ins_vals[metric] = int(sum(v.get("value", 0) or 0 for v in vals if isinstance(v.get("value"), (int, float))))
+            except Exception:
+                pass
+
+        # Fetch published_posts with post_media_view to compute average views per post
+        posts_in_month: List[int] = []
+        viral_count = 0
+        url_next = f"{META_GRAPH_URL}/{page_id}/published_posts"
+        params_post: Optional[Dict[str, Any]] = {
+            "access_token": page_token,
+            "fields": "id,created_time,insights.metric(post_media_view)",
+            "since": start,
+            "until": until_dt,
+            "limit": 50,
+        }
+        for _ in range(4):
+            rp = requests.get(url_next, params=params_post, timeout=14).json()
+            for post in rp.get("data") or []:
+                ct = _parse_flex_date(post.get("created_time"))
+                if ct and ct.year == year and ct.month == month:
+                    ins = (post.get("insights") or {}).get("data") or []
+                    mv = 0
+                    if ins and ins[0].get("values"):
+                        mv = int(_safe_float(ins[0]["values"][0].get("value"), 0))
+                    posts_in_month.append(mv)
+                    if mv > 50000:
+                        viral_count += 1
+            nxt = ((rp.get("paging") or {}).get("next") or "").strip()
+            if not nxt:
+                break
+            url_next = nxt
+            params_post = None
+
+        posts_count = len(posts_in_month)
+        total_post_views = sum(posts_in_month)
+        avg_views = round(total_post_views / posts_count, 1) if posts_count > 0 else None
+        source_label = "Meta Graph API (Live)"
+
+        # Fallback to Google Sheet Facebook / Excel if Graph returns 0 posts
+        if posts_count == 0:
+            rows = _fetch_gsheet_csv(GSHEET_FACEBOOK_ID)
+            if rows and len(rows) > 1:
+                hdr = [h.lower() for h in rows[0]]
+                idx_dt = next((i for i, h in enumerate(hdr) if "thời gian" in h or "ngày" in h), 1)
+                idx_vw = next((i for i, h in enumerate(hdr) if "hiển thị" in h or "người xem" in h or "view" in h), 5)
+                gs_views = []
+                for row in rows[1:]:
+                    if len(row) <= max(idx_dt, idx_vw):
+                        continue
+                    dt = _parse_flex_date(row[idx_dt])
+                    if dt and dt.year == year and dt.month == month:
+                        v = _safe_float(row[idx_vw], 0.0)
+                        gs_views.append(int(v))
+                        if v > 50000:
+                            viral_count += 1
+                if gs_views:
+                    posts_count = len(gs_views)
+                    total_post_views = sum(gs_views)
+                    avg_views = round(total_post_views / posts_count, 1)
+                    source_label = "Google Sheet Facebook (Live)"
+
+        if avg_views is None:
+            ex_avg = _read_excel_row_view_avg("facebook", month)
+            if ex_avg is not None:
+                avg_views = ex_avg
+                source_label = "Excel MKT 2026"
+
+        res = {
+            "ok": True,
+            "page_name": _strip_emoji(p_data.get("name") or "Eureka Logistics"),
+            "followers": int(p_data.get("followers_count") or p_data.get("fan_count") or 0),
+            "talking_about": int(p_data.get("talking_about_count") or 0),
+            "engagements": ins_vals.get("page_post_engagements", 0),
+            "page_views": ins_vals.get("page_views_total", 0),
+            "page_media_view": ins_vals.get("page_media_view", 0),
+            "page_video_views": ins_vals.get("page_video_views", 0),
+            "posts_count": posts_count,
+            "total_post_views": total_post_views,
+            "avg_views": avg_views,
+            "viral_count": viral_count,
+            "source_label": source_label,
+        }
+        with _SOCIAL_LOCK:
+            _SOCIAL_CACHE[ck] = {"ts": time.time(), "data": res}
+        return res
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:220], "avg_views": None}
+
+
+def _fetch_youtube_monthly_live(month: int, year: int, force_refresh: bool = False) -> Dict[str, Any]:
+    ck = ("yt", year, month)
+    if not force_refresh:
+        with _SOCIAL_LOCK:
+            c = _SOCIAL_CACHE.get(ck)
+            if c and (time.time() - c["ts"] < _SOCIAL_TTL_SEC):
+                return c["data"]
+
+    env_vars = _load_merged_env()
+    ch_id = env_vars.get("YOUTUBE_CHANNEL_ID", "UCRk7BTU0CuoAg9XheXl6o9Q")
+    by_vid: Dict[str, Dict[str, Any]] = {}
+
+    # 1. Live YouTube Atom RSS Feed (instant, includes upload timestamp + exact view count for newest 15 videos)
+    try:
+        rr = requests.get(f"https://www.youtube.com/feeds/videos.xml?channel_id={ch_id}", timeout=12)
+        if rr.status_code == 200:
+            ns = {
+                "a": "http://www.w3.org/2005/Atom",
+                "m": "http://search.yahoo.com/mrss/",
+                "yt": "http://www.youtube.com/xml/schemas/2015",
+            }
+            root = ET.fromstring(rr.text)
+            for e in root.findall("a:entry", ns):
+                vid = (e.findtext("yt:videoId", "", ns) or "").strip()
+                pub = (e.findtext("a:published", "", ns) or "")[:10]
+                stat = e.find("m:group/m:community/m:statistics", ns)
+                views = int(stat.attrib.get("views", "0")) if stat is not None else 0
+                if vid:
+                    by_vid[vid] = {"id": vid, "date": pub, "views": views, "title": e.findtext("a:title", "", ns)}
+    except Exception:
+        pass
+
+    # 2. Check Google Sheet YouTube (covers older months and full team logs) & live yt_dlp if needed
+    month_vids = [v for v in by_vid.values() if v.get("date", "").startswith(f"{year}-{month:02d}-")]
+
+    # Use yt_dlp for recent /shorts + /videos when looking at recent months & RSS has < 10 in that month
+    now_vn = datetime.now(VN_TZ)
+    months_diff = (now_vn.year - year) * 12 + (now_vn.month - month)
+    if 0 <= months_diff <= 2 and len(month_vids) < 12:
+        try:
+            import yt_dlp
+
+            ydl_opts = {"quiet": True, "extract_flat": True, "playlistend": 35}
+            cand_vids: List[Dict[str, Any]] = []
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                for tab in ("shorts", "videos"):
+                    try:
+                        info = ydl.extract_info(f"https://www.youtube.com/channel/{ch_id}/{tab}", download=False)
+                        for ent in info.get("entries") or []:
+                            vid = ent.get("id")
+                            if vid and vid not in by_vid:
+                                cand_vids.append({"id": vid, "views": int(ent.get("view_count") or 0), "title": ent.get("title") or ""})
+                    except Exception:
+                        pass
+
+            def _resolve_date(item: Dict[str, Any]) -> Dict[str, Any]:
+                try:
+                    rw = requests.get(
+                        f"https://www.youtube.com/watch?v={item['id']}",
+                        headers={"User-Agent": "Mozilla/5.0"},
+                        timeout=8,
+                    )
+                    md = re.search(r'"uploadDate":"(\d{4}-\d{2}-\d{2})', rw.text) or re.search(
+                        r'"publishDate":"(\d{4}-\d{2}-\d{2})', rw.text
+                    )
+                    if md:
+                        item["date"] = md.group(1)
+                except Exception:
+                    pass
+                return item
+
+            if cand_vids:
+                with ThreadPoolExecutor(max_workers=8) as ex:
+                    for resolved in ex.map(_resolve_date, cand_vids[:28]):
+                        if resolved.get("date"):
+                            by_vid[resolved["id"]] = resolved
+            month_vids = [v for v in by_vid.values() if v.get("date", "").startswith(f"{year}-{month:02d}-")]
+        except Exception:
+            pass
+
+    video_count = len(month_vids)
+    total_views = sum(int(v.get("views") or 0) for v in month_vids)
+    avg_views = round(total_views / video_count, 1) if video_count > 0 else None
+    viral_count = sum(1 for v in month_vids if int(v.get("views") or 0) > 50000)
+    source_label = "YouTube Live (RSS + yt-dlp)"
+
+    # Compare / fallback to Google Sheet YouTube if Sheet has more rows for this month (e.g. T10 or archived)
+    gs_rows = _fetch_gsheet_csv(GSHEET_YOUTUBE_ID)
+    if gs_rows and len(gs_rows) > 1:
+        hdr = [h.lower() for h in gs_rows[0]]
+        idx_dt = next((i for i, h in enumerate(hdr) if "ngày" in h), 1)
+        idx_vw = next((i for i, h in enumerate(hdr) if "lượt xem" in h or "view" in h), 5)
+        gs_vids: List[int] = []
+        for row in gs_rows[1:]:
+            if len(row) <= max(idx_dt, idx_vw):
+                continue
+            dt = _parse_flex_date(row[idx_dt])
+            if dt and dt.year == year and dt.month == month:
+                gs_vids.append(int(_safe_float(row[idx_vw], 0.0)))
+        if len(gs_vids) > video_count:
+            video_count = len(gs_vids)
+            total_views = sum(gs_vids)
+            avg_views = round(total_views / video_count, 1)
+            viral_count = sum(1 for v in gs_vids if v > 50000)
+            source_label = "Google Sheet YouTube (Live)"
+
+    if avg_views is None:
+        ex_avg = _read_excel_row_view_avg("youtube", month)
+        if ex_avg is not None:
+            avg_views = ex_avg
+            source_label = "Excel MKT 2026"
+
+    res = {
+        "ok": avg_views is not None,
+        "channel_id": ch_id,
+        "video_count": video_count,
+        "total_views": total_views,
+        "avg_views": avg_views,
+        "viral_count": viral_count,
+        "source_label": source_label,
+        "api_note": "GOOGLE_API_KEY trong .env không hợp lệ (400 INVALID_ARGUMENT) — đã tự nối YouTube Live RSS/yt-dlp + Google Sheet.",
+    }
+    with _SOCIAL_LOCK:
+        _SOCIAL_CACHE[ck] = {"ts": time.time(), "data": res}
+    return res
+
+
+def _fetch_tiktok_monthly_live(month: int, year: int, force_refresh: bool = False) -> Dict[str, Any]:
+    ck = ("tt", year, month)
+    if not force_refresh:
+        with _SOCIAL_LOCK:
+            c = _SOCIAL_CACHE.get(ck)
+            if c and (time.time() - c["ts"] < _SOCIAL_TTL_SEC):
+                return c["data"]
+
+    env_vars = _load_merged_env()
+    ads_tok = env_vars.get("TIKTOK_ACCESS_TOKEN", "")
+    adv_id = env_vars.get("TIKTOK_ADVERTISER_ID", "")
+    ads_live = False
+    ads_company = ""
+    ads_spend = 0.0
+    ads_impressions = 0
+    ads_clicks = 0
+
+    last_day = calendar.monthrange(year, month)[1]
+    start = f"{year}-{month:02d}-01"
+    end = f"{year}-{month:02d}-{last_day:02d}"
+
+    # 1. TikTok Ads API v1.3 Live check
+    if ads_tok and adv_id:
+        try:
+            r_adv = requests.get(
+                "https://business-api.tiktok.com/open_api/v1.3/advertiser/info/",
+                headers={"Access-Token": ads_tok},
+                params={"advertiser_ids": json.dumps([adv_id])},
+                timeout=8,
+            ).json()
+            if r_adv.get("code") == 0 and (r_adv.get("data") or {}).get("list"):
+                ads_live = True
+                ads_company = _strip_emoji(r_adv["data"]["list"][0].get("company") or "")
+                r_rep = requests.get(
+                    "https://business-api.tiktok.com/open_api/v1.3/report/integrated/get/",
+                    headers={"Access-Token": ads_tok},
+                    params={
+                        "advertiser_id": adv_id,
+                        "report_type": "BASIC",
+                        "data_level": "AUCTION_ADVERTISER",
+                        "dimensions": json.dumps(["advertiser_id"]),
+                        "metrics": json.dumps(["spend", "impressions", "clicks", "conversion"]),
+                        "start_date": start,
+                        "end_date": end,
+                    },
+                    timeout=8,
+                ).json()
+                lst = (r_rep.get("data") or {}).get("list") or []
+                if lst:
+                    m_obj = lst[0].get("metrics") or {}
+                    ads_spend = _safe_float(m_obj.get("spend"), 0.0)
+                    ads_impressions = int(_safe_float(m_obj.get("impressions"), 0))
+                    ads_clicks = int(_safe_float(m_obj.get("clicks"), 0))
+        except Exception:
+            pass
+
+    # 2. Organic TikTok views from live Google Sheet TikTok -> Excel MKT 2026 fallback
+    video_count = 0
+    total_views = 0
+    avg_views: Optional[float] = None
+    viral_count = 0
+    source_label = "TikTok Ads API v1.3 + Google Sheet"
+
+    gs_rows = _fetch_gsheet_csv(GSHEET_TIKTOK_ID)
+    if gs_rows and len(gs_rows) > 2:
+        hdr_idx = next((i for i, r in enumerate(gs_rows[:6]) if any("tiêu đề" in c.lower() for c in r)), 1)
+        hdr = [h.lower() for h in gs_rows[hdr_idx]]
+        idx_dt = next((i for i, h in enumerate(hdr) if "ngày đăng" in h), 2)
+        idx_vw = next((i for i, h in enumerate(hdr) if "view" in h), 5)
+        views_list: List[int] = []
+        for row in gs_rows[hdr_idx + 1 :]:
+            if len(row) <= max(idx_dt, idx_vw):
+                continue
+            dt = _parse_flex_date(row[idx_dt])
+            if dt and dt.year == year and dt.month == month:
+                v = int(_safe_float(row[idx_vw], 0.0))
+                views_list.append(v)
+                if v > 50000:
+                    viral_count += 1
+        if views_list:
+            video_count = len(views_list)
+            total_views = sum(views_list)
+            avg_views = round(total_views / video_count, 1)
+            source_label = "Google Sheet TikTok (Live)" + (" + Ads API" if ads_live else "")
+
+    if avg_views is None:
+        ex_avg = _read_excel_row_view_avg("tiktok", month)
+        if ex_avg is not None:
+            avg_views = ex_avg
+            source_label = "Excel MKT 2026" + (" + TikTok Ads API" if ads_live else "")
+
+    res = {
+        "ok": ads_live or (avg_views is not None),
+        "ads_api_live": ads_live,
+        "ads_company": ads_company,
+        "ads_spend": ads_spend,
+        "ads_impressions": ads_impressions,
+        "ads_clicks": ads_clicks,
+        "video_count": video_count,
+        "total_views": total_views,
+        "avg_views": avg_views,
+        "viral_count": viral_count,
+        "source_label": source_label,
+        "api_note": "TikTok Ads API v1.3 đã kết nối; TIKTOK_CONTENT_ACCESS_TOKEN (Organic) đã hết hạn 401 -> lấy View TB từ Google Sheet / Excel MKT.",
+    }
+    with _SOCIAL_LOCK:
+        _SOCIAL_CACHE[ck] = {"ts": time.time(), "data": res}
+    return res
 
 
 # ---------------------------------------------------------------------------
@@ -213,7 +696,6 @@ def _fetch_l0_l1_dataset(
 
     client = _get_cms_client()
 
-    # 1. Fetch Contact RAW (L0)
     prog(f"Đang tải Contact L0 (RAW) từ CMS ({from_str} - {to_str})...")
     raw_items: List[Dict[str, Any]] = []
     raw_total = 0
@@ -253,7 +735,6 @@ def _fetch_l0_l1_dataset(
             break
         page += 1
 
-    # 2. Fetch official Customers (L1+) from dt_from up to max(dt_to, today) so late conversions are matched
     cus_to_dt = max(dt_to, now_vn)
     cus_to_str = cus_to_dt.strftime("%d/%m/%Y")
     prog(f"Đang tải danh sách Khách hàng chính thức L1+ ({from_str} - {cus_to_str}) để đối chiếu...")
@@ -392,69 +873,10 @@ def _fetch_l0_l1_dataset(
 
 
 # ---------------------------------------------------------------------------
-# 1. HIEU QUA KENH MARKETING (Meta API + CMS + Zalo + Excel)
+# 1. HIEU QUA KENH MARKETING (Meta API + YouTube Live + TikTok + CMS + Excel)
 # ---------------------------------------------------------------------------
 
-def _fetch_meta_live(month: int, year: int) -> Dict[str, Any]:
-    env_vars = _load_env_file(AI_AGENT2_ENV)
-    token = env_vars.get("META_ACCESS_TOKEN", "")
-    page_id = env_vars.get("META_PAGE_ID", "")
-    if not token or not page_id:
-        return {"ok": False, "error": "Chưa cấu hình META_ACCESS_TOKEN hoặc META_PAGE_ID."}
-
-    last_day = calendar.monthrange(year, month)[1]
-    start = f"{year}-{month:02d}-01"
-    end = f"{year}-{month:02d}-{last_day:02d}"
-
-    try:
-        r_page = requests.get(
-            f"{META_GRAPH_URL}/{page_id}",
-            params={
-                "access_token": token,
-                "fields": "access_token,name,fan_count,followers_count,new_like_count,talking_about_count",
-            },
-            timeout=12,
-        )
-        p_data = r_page.json()
-        if "error" in p_data:
-            return {"ok": False, "error": p_data["error"].get("message") or "Meta API từ chối token"}
-
-        page_token = p_data.get("access_token") or token
-        r_ins = requests.get(
-            f"{META_GRAPH_URL}/{page_id}/insights",
-            params={
-                "access_token": page_token,
-                "metric": "page_impressions_unique,page_post_engagements,page_views_total,page_follows",
-                "period": "month",
-                "since": start,
-                "until": end,
-            },
-            timeout=12,
-        )
-        ins_data = r_ins.json()
-        ins_vals: Dict[str, Any] = {}
-        for metric in ins_data.get("data") or []:
-            name = metric.get("name")
-            vals = metric.get("values") or []
-            if name and vals:
-                ins_vals[name] = vals[-1].get("value", 0) or 0
-
-        return {
-            "ok": True,
-            "page_name": _strip_emoji(p_data.get("name") or "Eureka Logistics"),
-            "followers": int(p_data.get("followers_count") or p_data.get("fan_count") or 0),
-            "talking_about": int(p_data.get("talking_about_count") or 0),
-            "impressions_unique": int(ins_vals.get("page_impressions_unique") or 0),
-            "engagements": int(ins_vals.get("page_post_engagements") or 0),
-            "page_views": int(ins_vals.get("page_views_total") or 0),
-            "new_follows": int(ins_vals.get("page_follows") or 0),
-        }
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)[:220]}
-
-
 def _read_marketing_excel_kpis(month: int) -> List[Dict[str, Any]]:
-    """Extract monthly targets and reported actuals from OneDrive Marketing 2026 Excel files."""
     kpis: List[Dict[str, Any]] = []
     hang_file = MKT_2026_DIR / "BÁO CÁO MKT 2026 - Hằng.xlsx"
     linh_file = MKT_2026_DIR / "BÁO CÁO MKT 2026 - Linh.xlsx"
@@ -472,23 +894,16 @@ def _read_marketing_excel_kpis(month: int) -> List[Dict[str, Any]]:
             return f"{v:,}"
         return _strip_emoji(str(v).strip())
 
-    # 1. Read Hằng's BẢNG THEO DÕI MỤC TIÊU (Plan rows 5..15, Actual rows if present in 'báo cáo tháng {m}')
     if hang_file.exists():
         wb = openpyxl.load_workbook(hang_file, data_only=True, read_only=True)
         try:
-            monthly_actual_map: Dict[str, str] = {}
-            target_sheet = None
-            for sh in wb.sheetnames:
-                if sh.strip().lower() == f"báo cáo tháng {month}":
-                    target_sheet = sh
-                    break
+            target_sheet = next((sh for sh in wb.sheetnames if sh.strip().lower() == f"báo cáo tháng {month}"), None)
             if target_sheet:
                 ws_m = wb[target_sheet]
                 for row in ws_m.iter_rows(values_only=True):
                     lbl = _strip_emoji(row[0] or "")
                     if not lbl or lbl.lower() in ("dự kiến", "báo cáo mục tiêu"):
                         continue
-                    # Column layout in báo cáo tháng 10: A=Metric, E=Target, I=Label, M=Actual
                     plan_val = row[4] if len(row) > 4 else None
                     act_val = row[12] if len(row) > 12 else (row[8] if len(row) > 8 else None)
                     kpis.append(
@@ -499,12 +914,10 @@ def _read_marketing_excel_kpis(month: int) -> List[Dict[str, Any]]:
                             "actual": _fmt_metric(act_val),
                         }
                     )
-                    monthly_actual_map[lbl.lower()] = _fmt_metric(act_val)
 
             if not kpis and "BẢNG THEO DÕI MỤC TIÊU" in wb.sheetnames:
                 ws_t = wb["BẢNG THEO DÕI MỤC TIÊU"]
                 rows = list(ws_t.iter_rows(values_only=True))
-                # Row 32 header for SỐ ĐĂNG KÍ HÀNG THÁNG (col B=T1..col K=T10..col M=T12)
                 for r in rows[32:45]:
                     if not r or not r[0]:
                         continue
@@ -523,7 +936,6 @@ def _read_marketing_excel_kpis(month: int) -> List[Dict[str, Any]]:
         finally:
             wb.close()
 
-    # 2. Check Linh's Tổng quan báo cáo for the requested month
     if linh_file.exists():
         wb_l = openpyxl.load_workbook(linh_file, data_only=True, read_only=True)
         try:
@@ -569,15 +981,20 @@ def run_marketing_channels(
     from_str = f"01/{m:02d}/{y}"
     to_str = f"{last_day:02d}/{m:02d}/{y}"
 
-    prog(f"Đang gọi Meta Graph API (Facebook T{m:02d}/{y})...")
-    meta_live = _fetch_meta_live(m, y)
+    prog(f"Đang gọi live Meta Graph API, YouTube Feed & TikTok Ads (T{m:02d}/{y})...")
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        f_fb = ex.submit(_fetch_facebook_monthly_live, m, y)
+        f_yt = ex.submit(_fetch_youtube_monthly_live, m, y)
+        f_tt = ex.submit(_fetch_tiktok_monthly_live, m, y)
+        meta_live = f_fb.result()
+        yt_live = f_yt.result()
+        tt_live = f_tt.result()
 
     prog(f"Đang quét Contact CMS theo kênh tháng {m:02d}/{y}...")
     funnel_data = _fetch_l0_l1_dataset(from_str, to_str, force_refresh=False, on_progress=prog)
     contacts = funnel_data["contacts"]
     client = funnel_data["client"]
 
-    # CMS Status snapshot (L0..L5 all-time on CMS)
     cms_snapshot: List[Dict[str, Any]] = []
     try:
         r_st = client.session.get(f"{client.base_url}/customer/GetMarketingStatus", timeout=15)
@@ -586,7 +1003,6 @@ def run_marketing_channels(
     except Exception:
         pass
 
-    # CMS ZaloMarketing total
     zalo_cms_total = 0
     try:
         r_zm = client.session.post(
@@ -599,7 +1015,6 @@ def run_marketing_channels(
     except Exception:
         pass
 
-    # Aggregate L0 / L1 / L2 by channel for selected month
     ch_stats: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"l0": 0, "l1": 0, "l2": 0, "days": []})
     for c in contacts:
         ch = c["channel"]
@@ -611,25 +1026,19 @@ def run_marketing_channels(
         if c["is_l2"]:
             ch_stats[ch]["l2"] += 1
 
-    prog("Đang đọc chỉ số TikTok/Zalo/YouTube từ Excel Marketing 2026...")
+    prog("Đang tổng hợp bảng Excel Marketing 2026...")
     excel_kpis = _read_marketing_excel_kpis(m)
-
-    # Check TikTok token hint from .env
-    env_vars = _load_env_file(AI_AGENT2_ENV)
-    has_tiktok_token = bool(env_vars.get("TIKTOK_CONTENT_ACCESS_TOKEN"))
-    has_zalo_token = bool(env_vars.get("ZALO_OA_ACCESS_TOKEN"))
 
     ordered_channels = [
         "Facebook",
-        "Zalo",
-        "TikTok",
         "YouTube",
+        "TikTok",
+        "Zalo",
         "Google / Map",
         "Hotline",
         "Webinar / Sự kiện",
         "Chưa gắn nguồn",
     ]
-    # Add any unexpected channels
     for k in ch_stats:
         if k not in ordered_channels:
             ordered_channels.append(k)
@@ -646,26 +1055,35 @@ def run_marketing_channels(
         avg_days = round(sum(st["days"]) / len(st["days"]), 2) if st["days"] else None
 
         if ch == "Facebook":
-            src_mode = "Meta Graph API (Live) + CMS" if meta_live.get("ok") else "CMS + Excel (Meta lỗi)"
+            src_mode = meta_live.get("source_label") or "Meta Graph API"
             if meta_live.get("ok"):
+                avg_txt = f" | View TB/bài: {meta_live['avg_views']:,.0f}" if meta_live.get("avg_views") is not None else ""
                 plat_note = (
                     f"{meta_live['followers']:,} followers | "
-                    f"{meta_live['page_views']:,} views | "
-                    f"{meta_live['engagements']:,} tương tác"
+                    f"{meta_live['page_views']:,} page views | "
+                    f"{meta_live['engagements']:,} tương tác{avg_txt}"
                 )
             else:
                 plat_note = meta_live.get("error") or "Chưa lấy được Meta Graph API"
-        elif ch == "Zalo":
-            src_mode = "Zalo OA API + CMS" if has_zalo_token else "CMS ZaloMarketing + Excel (Chưa có Zalo OA API)"
-            plat_note = f"{zalo_cms_total:,} tài khoản trên /ZaloMarketing"
-        elif ch == "TikTok":
-            src_mode = "CMS + Báo cáo Excel (Token TikTok cần làm mới)" if has_tiktok_token else "CMS + Báo cáo Excel"
-            tt_kpi = next((x["actual"] for x in excel_kpis if "tiktok" in x["metric"].lower() and x["actual"] != "-"), "")
-            plat_note = f"Báo cáo Excel T{m:02d}: {tt_kpi}" if tt_kpi else "Theo dõi qua Excel + nguồn CMS"
         elif ch == "YouTube":
-            src_mode = "CMS + Báo cáo Excel"
-            yt_kpi = next((x["actual"] for x in excel_kpis if "youtube" in x["metric"].lower() and x["actual"] != "-"), "")
-            plat_note = f"Báo cáo Excel T{m:02d}: {yt_kpi}" if yt_kpi else "Theo dõi qua Excel + nguồn CMS"
+            src_mode = yt_live.get("source_label") or "YouTube Live"
+            if yt_live.get("avg_views") is not None:
+                cnt_txt = f"{yt_live['video_count']} video | " if yt_live.get("video_count") else ""
+                plat_note = f"{cnt_txt}View TB/video: {yt_live['avg_views']:,.0f} (Tổng: {yt_live['total_views']:,})"
+            else:
+                plat_note = "Chưa có video/dữ liệu YouTube trong tháng này"
+        elif ch == "TikTok":
+            src_mode = tt_live.get("source_label") or "TikTok"
+            parts_tt = []
+            if tt_live.get("avg_views") is not None:
+                cnt_txt = f"{tt_live['video_count']} clip: " if tt_live.get("video_count") else ""
+                parts_tt.append(f"{cnt_txt}View TB {tt_live['avg_views']:,.0f}")
+            if tt_live.get("ads_api_live"):
+                parts_tt.append(f"Ads API Live (Spend {tt_live['ads_spend']:,.0f})")
+            plat_note = " | ".join(parts_tt) if parts_tt else "Chưa có dữ liệu TikTok tháng này"
+        elif ch == "Zalo":
+            src_mode = "CMS ZaloMarketing + Excel"
+            plat_note = f"{zalo_cms_total:,} tài khoản trên /ZaloMarketing"
         else:
             src_mode = "CMS trực tiếp"
             plat_note = "Ghi nhận trên module Contact CMS"
@@ -708,13 +1126,15 @@ def run_marketing_channels(
             ])
 
     fb_desc = (
-        f"FB {meta_live['followers']:,} followers ({meta_live['engagements']:,} tương tác)"
-        if meta_live.get("ok")
-        else "FB Meta API cần kiểm tra token"
+        f"FB {meta_live['followers']:,} followers (View TB {meta_live['avg_views']:,.0f}/bài)"
+        if meta_live.get("ok") and meta_live.get("avg_views") is not None
+        else (f"FB {meta_live['followers']:,} followers ({meta_live['engagements']:,} tương tác)" if meta_live.get("ok") else "FB Meta API cần kiểm tra")
     )
+    yt_desc = f"YT View TB: {yt_live['avg_views']:,.0f}" if yt_live.get("avg_views") is not None else "YT: -"
+    tt_desc = f"TikTok View TB: {tt_live['avg_views']:,.0f}" if tt_live.get("avg_views") is not None else "TikTok: -"
     summary = (
-        f"Hiệu quả kênh T{m:02d}/{y}: {fb_desc} | "
-        f"Zalo CMS: {zalo_cms_total} | Contact L0 trong tháng: {total_l0} (chốt L1: {total_l1}, {overall_conv}%)"
+        f"Hiệu quả kênh T{m:02d}/{y}: {fb_desc} | {yt_desc} | {tt_desc} | "
+        f"Contact L0 CMS: {total_l0} (chốt L1: {total_l1}, {overall_conv}%)"
     )
 
     return {
@@ -723,6 +1143,8 @@ def run_marketing_channels(
         "from_date": from_str,
         "to_date": to_str,
         "meta_live": meta_live,
+        "yt_live": yt_live,
+        "tt_live": tt_live,
         "zalo_cms_total": zalo_cms_total,
         "cms_status_snapshot": cms_snapshot,
         "total_l0": total_l0,
@@ -782,7 +1204,6 @@ def run_marketing_funnel(
     min_days = min(days_vals) if days_vals else None
     max_days = max(days_vals) if days_vals else None
 
-    # Channel breakdown
     ch_map: Dict[str, Dict[str, Any]] = defaultdict(lambda: {"l0": 0, "l1": 0, "l2": 0, "days": []})
     for c in filtered:
         st = ch_map[c["channel"]]
@@ -807,7 +1228,6 @@ def run_marketing_funnel(
             }
         )
 
-    # Sort contacts: L1 converted first (newest L1 first), then L0 pending (newest L0 first)
     sorted_contacts = sorted(
         filtered,
         key=lambda x: (1 if x["is_l1"] else 0, x["l1_ts"] if x["is_l1"] else x["l0_ts"]),
@@ -1006,15 +1426,291 @@ def run_marketing_sale_ranking(
 
 
 # ---------------------------------------------------------------------------
-# 4. KPI & DANH GIA P3 MARKETING (Hang, Linh, Huong)
+# 4. KPI & DANH GIA P3 MARKETING (AUTO-EXTRACTED CMS + LIVE SOCIAL + EXCEL)
 # ---------------------------------------------------------------------------
+
+def _index_dslo_files(year: int) -> Dict[int, Path]:
+    rev_map: Dict[int, Path] = {}
+    for ydir in sorted(EXPORTS_ROOT.glob(f"ytd_{year}_M*"), key=lambda p: p.stat().st_mtime, reverse=True):
+        if not ydir.is_dir():
+            continue
+        rev_files = sorted(ydir.glob("DSloinhuan*.xlsx"))
+        if len(rev_files) == 12 and not rev_map:
+            for m_idx, fp in enumerate(rev_files, 1):
+                rev_map[m_idx] = fp
+    return rev_map
+
+
+def _load_or_fetch_dslo_month(
+    month: int,
+    year: int,
+    erk_mod: Any,
+    hist_rev: Dict[int, Path],
+    force_refresh: bool = False,
+) -> Optional[Path]:
+    now_vn = datetime.now(VN_TZ)
+    is_closed = (year < now_vn.year) or (year == now_vn.year and month < now_vn.month)
+    cache_dir = EXPORTS_ROOT / f"debit_cache_{year}"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cpath = cache_dir / f"DbRev_{year}_M{month:02d}.xlsx"
+
+    if not force_refresh:
+        if cpath.exists() and cpath.stat().st_size > 2000:
+            if is_closed or (time.time() - cpath.stat().st_mtime < 600):
+                return cpath
+        if is_closed and month in hist_rev and hist_rev[month].stat().st_size > 2000:
+            return hist_rev[month]
+
+    try:
+        client = erk_mod.CMSClient(timeout=75)
+        res = client.export_customer_profit_excel(
+            year=year,
+            output_dir=cache_dir,
+            fallback_filename=cpath.name,
+            month=month,
+        )
+        dl = Path(res["file_path"])
+        if dl != cpath and dl.exists():
+            try:
+                dl.replace(cpath)
+                return cpath
+            except Exception:
+                return dl
+        return cpath if cpath.exists() else None
+    except Exception:
+        if cpath.exists():
+            return cpath
+        if month in hist_rev:
+            return hist_rev[month]
+        return None
+
+
+def _parse_dslo_rows(fp: Path) -> Dict[str, Any]:
+    wb = openpyxl.load_workbook(fp, data_only=True, read_only=True)
+    ws = wb.active
+    comp_rev = 0.0
+    comp_orders = 0
+    comp_custs: set[str] = set()
+    first_comp_custs: set[str] = set()
+    rev_by_comp_cust: Dict[str, float] = defaultdict(float)
+
+    mkt_rev = 0.0
+    mkt_orders = 0
+    mkt_custs: set[str] = set()
+    first_mkt_custs: set[str] = set()
+    rev_by_mkt_cust: Dict[str, float] = defaultdict(float)
+    mkt_staff_rev: Dict[str, float] = defaultdict(float)
+
+    try:
+        for i, r in enumerate(ws.iter_rows(values_only=True), 1):
+            if i <= 4 or not r or not r[1]:
+                continue
+            ocode = str(r[1]).strip()
+            ccode = ocode.split("-")[0].strip().upper()
+            if not ccode:
+                continue
+            mkt_owner = _strip_emoji(r[3] or "")
+            rev_vip = _safe_float(r[11], 0.0)
+            is_first = ocode.endswith("-1")
+
+            comp_rev += rev_vip
+            comp_orders += 1
+            comp_custs.add(ccode)
+            rev_by_comp_cust[ccode] += rev_vip
+            if is_first:
+                first_comp_custs.add(ccode)
+
+            if mkt_owner:
+                mkt_rev += rev_vip
+                mkt_orders += 1
+                mkt_custs.add(ccode)
+                rev_by_mkt_cust[ccode] += rev_vip
+                mkt_staff_rev[mkt_owner] += rev_vip
+                if is_first:
+                    first_mkt_custs.add(ccode)
+    finally:
+        wb.close()
+
+    comp_new_rev = sum(rev_by_comp_cust[c] for c in first_comp_custs)
+    mkt_new_rev = sum(rev_by_mkt_cust[c] for c in first_mkt_custs)
+    return {
+        "company_revenue_vnd": round(comp_rev),
+        "company_orders": comp_orders,
+        "company_custs": comp_custs,
+        "company_new_cust_count": len(first_comp_custs),
+        "company_new_cust_rev_vnd": round(comp_new_rev),
+        "mkt_revenue_vnd": round(mkt_rev),
+        "mkt_orders": mkt_orders,
+        "mkt_custs": mkt_custs,
+        "mkt_new_cust_count": len(first_mkt_custs),
+        "mkt_new_cust_rev_vnd": round(mkt_new_rev),
+        "mkt_staff_rev": dict(sorted(mkt_staff_rev.items(), key=lambda x: -x[1])),
+    }
+
+
+def _fetch_cms_monthly_business_metrics(
+    month: int,
+    year: int,
+    force_refresh: bool = False,
+    on_progress: Optional[Callable[[str], None]] = None,
+) -> Dict[str, Any]:
+    def prog(msg: str):
+        if on_progress:
+            on_progress(msg)
+
+    ck = (year, month)
+    if not force_refresh:
+        with _CMS_BIZ_LOCK:
+            c = _CMS_BIZ_CACHE.get(ck)
+            if c and (time.time() - c["ts"] < _CMS_BIZ_TTL_SEC):
+                return c["data"]
+
+    erk_mod = cms_svc.get_erk_module()
+    hist_rev = _index_dslo_files(year)
+
+    prog(f"Đang tải doanh số công ty & khách hàng tháng {month:02d}/{year} từ CMS...")
+    fp_curr = _load_or_fetch_dslo_month(month, year, erk_mod, hist_rev, force_refresh=force_refresh)
+    curr_stats = _parse_dslo_rows(fp_curr) if fp_curr else {
+        "company_revenue_vnd": 0,
+        "company_orders": 0,
+        "company_custs": set(),
+        "company_new_cust_count": 0,
+        "company_new_cust_rev_vnd": 0,
+        "mkt_revenue_vnd": 0,
+        "mkt_orders": 0,
+        "mkt_custs": set(),
+        "mkt_new_cust_count": 0,
+        "mkt_new_cust_rev_vnd": 0,
+        "mkt_staff_rev": {},
+    }
+
+    prev_stats = None
+    if month > 1:
+        fp_prev = _load_or_fetch_dslo_month(month - 1, year, erk_mod, hist_rev, force_refresh=False)
+        if fp_prev:
+            prev_stats = _parse_dslo_rows(fp_prev)
+
+    comp_retention_pct: Optional[float] = None
+    mkt_retention_pct: Optional[float] = None
+    if prev_stats:
+        p_comp = prev_stats["company_custs"]
+        if p_comp:
+            comp_retention_pct = round(len(curr_stats["company_custs"] & p_comp) / len(p_comp) * 100.0, 1)
+        p_mkt = prev_stats["mkt_custs"]
+        if p_mkt:
+            mkt_retention_pct = round(len(curr_stats["mkt_custs"] & p_mkt) / len(p_mkt) * 100.0, 1)
+
+    # Also call CMS Dashboard /customer/GetDbCustomerNew for official CMS new customer count
+    cms_db_new_cust = 0
+    try:
+        client = _get_cms_client()
+        r_cn = client.session.post(
+            f"{client.base_url}/customer/GetDbCustomerNew",
+            data={"officeId": "", "userId": "", "year": year, "month": month, "quarter": ""},
+            timeout=20,
+        )
+        if r_cn.status_code == 200:
+            vals = (r_cn.json() or {}).get("listValue") or []
+            if len(vals) >= month:
+                cms_db_new_cust = int(vals[month - 1] or 0)
+    except Exception:
+        pass
+
+    # Funnel L0 -> L1 strictly inside this month
+    last_day = calendar.monthrange(year, month)[1]
+    from_str = f"01/{month:02d}/{year}"
+    to_str = f"{last_day:02d}/{month:02d}/{year}"
+    funnel = _fetch_l0_l1_dataset(from_str, to_str, force_refresh=force_refresh, on_progress=prog)
+    contacts = funnel["contacts"]
+    l0_count = len(contacts)
+    l1_list = [x for x in contacts if x["is_l1"]]
+    l1_count = len(l1_list)
+    l2_count = sum(1 for x in contacts if x["is_l2"])
+    l0_l1_pct = round(l1_count / l0_count * 100.0, 1) if l0_count else 0.0
+    days_list = [x["days_to_l1"] for x in l1_list if x["days_to_l1"] is not None]
+    avg_days_l1 = round(sum(days_list) / len(days_list), 2) if days_list else None
+
+    res = {
+        "company_revenue_vnd": curr_stats["company_revenue_vnd"],
+        "company_orders": curr_stats["company_orders"],
+        "company_active_customers": len(curr_stats["company_custs"]),
+        "company_new_cust_db": cms_db_new_cust,
+        "company_new_cust_first_order": curr_stats["company_new_cust_count"],
+        "company_new_cust_rev_vnd": curr_stats["company_new_cust_rev_vnd"],
+        "mkt_revenue_vnd": curr_stats["mkt_revenue_vnd"],
+        "mkt_orders": curr_stats["mkt_orders"],
+        "mkt_active_customers": len(curr_stats["mkt_custs"]),
+        "mkt_new_cust_first_order": curr_stats["mkt_new_cust_count"],
+        "mkt_new_cust_rev_vnd": curr_stats["mkt_new_cust_rev_vnd"],
+        "mkt_staff_rev": curr_stats["mkt_staff_rev"],
+        "company_retention_pct": comp_retention_pct,
+        "mkt_retention_pct": mkt_retention_pct,
+        "l0_count": l0_count,
+        "l1_count": l1_count,
+        "l2_count": l2_count,
+        "l0_l1_pct": l0_l1_pct,
+        "avg_days_to_l1": avg_days_l1,
+    }
+    with _CMS_BIZ_LOCK:
+        _CMS_BIZ_CACHE[ck] = {"ts": time.time(), "data": res}
+    return res
+
+
+def _read_monthly_p3_targets(month: int) -> Dict[str, float]:
+    defaults = {
+        "target_new_customers": 15.0,
+        "target_mkt_revenue": 450000000.0,
+        "target_retention_pct": 75.0,
+        "target_new_mkt_revenue": 100000000.0,
+        "target_tiktok_views": 2000.0,
+        "target_youtube_views": 1000.0,
+        "target_facebook_views": 700.0,
+        "target_raw_leads": 20.0,
+    }
+    hang_file = MKT_2026_DIR / "BÁO CÁO MKT 2026 - Hằng.xlsx"
+    if not hang_file.exists():
+        return defaults
+    wb = openpyxl.load_workbook(hang_file, data_only=True, read_only=True)
+    try:
+        if "BẢNG THEO DÕI MỤC TIÊU" not in wb.sheetnames:
+            return defaults
+        ws = wb["BẢNG THEO DÕI MỤC TIÊU"]
+        in_reg = False
+        for r in ws.iter_rows(values_only=True):
+            c0 = _strip_emoji(r[0] or "").lower()
+            if "số đăng kí hàng tháng" in c0:
+                in_reg = True
+                continue
+            if in_reg and ("số đạt được" in c0 or c0.startswith("tổng")):
+                break
+            if not in_reg or not c0:
+                continue
+            val = _safe_float(r[month] if month < len(r) else None, default=-1.0)
+            if val < 0:
+                continue
+            if "kh mới" in c0 and "ds kh" not in c0:
+                defaults["target_new_customers"] = val
+            elif "doanh số từ marketing" in c0:
+                defaults["target_mkt_revenue"] = val
+            elif "giữ chân" in c0:
+                defaults["target_retention_pct"] = round(val * 100.0, 1) if val <= 1.5 else val
+            elif "phát triển ds kh mới" in c0:
+                defaults["target_new_mkt_revenue"] = val
+            elif "view tb tiktok" in c0 and val > 0:
+                defaults["target_tiktok_views"] = val
+            elif "view tb youtube" in c0 and val > 0:
+                defaults["target_youtube_views"] = val
+    finally:
+        wb.close()
+    return defaults
+
 
 def _parse_p3_sheet(ws) -> Dict[str, Any]:
     rows = list(ws.iter_rows(values_only=True))
     if len(rows) < 10:
-        return {"months": {}, "criteria": []}
+        return {"months": {}}
 
-    hdr = rows[3]  # Row 4 (1-based)
+    hdr = rows[3]
     month_cols: Dict[int, Dict[str, int]] = {}
     for col_idx, cell in enumerate(hdr):
         txt = _strip_emoji(cell or "").replace("\n", " ")
@@ -1126,16 +1822,368 @@ def _parse_p3_sheet(ws) -> Dict[str, Any]:
     return {"months": months_data}
 
 
+def _auto_score_staff_p3(
+    staff_key: str,
+    cms_biz: Dict[str, Any],
+    fb_live: Dict[str, Any],
+    yt_live: Dict[str, Any],
+    tt_live: Dict[str, Any],
+    targets: Dict[str, float],
+) -> Dict[str, Any]:
+    """Compute quantitative P3 deductions & bonuses from real CMS + Social data (base 100 pts)."""
+    items: List[Dict[str, Any]] = []
+
+    mkt_rev = float(cms_biz["mkt_revenue_vnd"])
+    tgt_mkt_rev = float(targets["target_mkt_revenue"])
+    new_mkt_rev = float(cms_biz["mkt_new_cust_rev_vnd"])
+    tgt_new_mkt_rev = float(targets["target_new_mkt_revenue"])
+    new_mkt_cnt = int(cms_biz["mkt_new_cust_first_order"])
+    tgt_new_cnt = float(targets["target_new_customers"])
+    ret_pct = cms_biz.get("mkt_retention_pct")
+    if ret_pct is None:
+        ret_pct = cms_biz.get("company_retention_pct")
+    tgt_ret = float(targets["target_retention_pct"])
+    l0_cnt = int(cms_biz["l0_count"])
+    l0_l1_pct = float(cms_biz["l0_l1_pct"])
+
+    # 1. Doanh số từ Marketing (Team KPI)
+    if tgt_mkt_rev > 0:
+        if mkt_rev < tgt_mkt_rev:
+            items.append({
+                "rule": "Doanh thu bộ phận Marketing < DT mục tiêu/tháng",
+                "actual": f"{mkt_rev:,.0f} đ",
+                "target": f"{tgt_mkt_rev:,.0f} đ",
+                "pts": -5.0,
+                "status": "Trừ điểm",
+            })
+        elif mkt_rev >= 1.5 * tgt_mkt_rev:
+            items.append({
+                "rule": "Doanh số từ Marketing vượt >= 150% target tháng",
+                "actual": f"{mkt_rev:,.0f} đ",
+                "target": f"{1.5 * tgt_mkt_rev:,.0f} đ",
+                "pts": 5.0,
+                "status": "Cộng điểm",
+            })
+        else:
+            items.append({
+                "rule": "Doanh thu bộ phận Marketing >= DT mục tiêu/tháng",
+                "actual": f"{mkt_rev:,.0f} đ",
+                "target": f"{tgt_mkt_rev:,.0f} đ",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    # 2. Doanh số KH mới từ Marketing
+    if tgt_new_mkt_rev > 0:
+        if new_mkt_rev < tgt_new_mkt_rev:
+            items.append({
+                "rule": "Doanh số KH mới từ Marketing < yêu cầu/tháng",
+                "actual": f"{new_mkt_rev:,.0f} đ",
+                "target": f"{tgt_new_mkt_rev:,.0f} đ",
+                "pts": -5.0,
+                "status": "Trừ điểm",
+            })
+        else:
+            items.append({
+                "rule": "Doanh số KH mới từ Marketing đạt yêu cầu/tháng",
+                "actual": f"{new_mkt_rev:,.0f} đ",
+                "target": f"{tgt_new_mkt_rev:,.0f} đ",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    # 3. Số lượng KH mới từ Marketing (đơn -1 có gắn MKT)
+    if tgt_new_cnt > 0:
+        if new_mkt_cnt < tgt_new_cnt:
+            items.append({
+                "rule": "KH mới từ Marketing (đơn -1 gắn MKT) < Số KH yêu cầu/tháng",
+                "actual": f"{new_mkt_cnt} KH (Toàn cty: {cms_biz['company_new_cust_first_order']} đơn -1 / {cms_biz['company_new_cust_db']} DB)",
+                "target": f"{int(tgt_new_cnt)} KH",
+                "pts": -3.0,
+                "status": "Trừ điểm",
+            })
+        elif new_mkt_cnt >= 1.5 * tgt_new_cnt:
+            items.append({
+                "rule": "KH mới từ Marketing vượt >= 150% target tháng",
+                "actual": f"{new_mkt_cnt} KH",
+                "target": f"{int(1.5 * tgt_new_cnt)} KH",
+                "pts": 3.0,
+                "status": "Cộng điểm",
+            })
+        else:
+            items.append({
+                "rule": "KH mới từ Marketing đạt target tháng",
+                "actual": f"{new_mkt_cnt} KH",
+                "target": f"{int(tgt_new_cnt)} KH",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    # 4. Tỷ lệ giữ chân KH
+    if ret_pct is not None and tgt_ret > 0:
+        if ret_pct < tgt_ret:
+            items.append({
+                "rule": "Tỷ lệ giữ chân KH (vs tháng trước) < Mục tiêu tháng",
+                "actual": f"{ret_pct}%",
+                "target": f"{tgt_ret}%",
+                "pts": -3.0,
+                "status": "Trừ điểm",
+            })
+        else:
+            items.append({
+                "rule": "Tỷ lệ giữ chân KH đạt Mục tiêu tháng",
+                "actual": f"{ret_pct}%",
+                "target": f"{tgt_ret}%",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    # 5. View trung bình 3 nền tảng (FB >= 700, YT >= 1000, TikTok >= 2000)
+    for plat_name, p_obj, tgt_v in (
+        ("TikTok", tt_live, 2000.0),
+        ("YouTube", yt_live, 1000.0),
+        ("Facebook", fb_live, 700.0),
+    ):
+        avg_v = p_obj.get("avg_views")
+        if avg_v is None:
+            items.append({
+                "rule": f"View TB {plat_name} / bài",
+                "actual": "Chưa có dữ liệu",
+                "target": f">= {tgt_v:,.0f}",
+                "pts": 0.0,
+                "status": "Chờ dữ liệu",
+            })
+        elif avg_v < tgt_v:
+            items.append({
+                "rule": f"View TB {plat_name} không đạt chuẩn tháng",
+                "actual": f"{avg_v:,.0f} ({p_obj.get('source_label', '')})",
+                "target": f">= {tgt_v:,.0f}",
+                "pts": -1.0,
+                "status": "Trừ điểm",
+            })
+        else:
+            items.append({
+                "rule": f"View TB {plat_name} đạt chuẩn tháng",
+                "actual": f"{avg_v:,.0f} ({p_obj.get('source_label', '')})",
+                "target": f">= {tgt_v:,.0f}",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    # 6. Chỉ số RAW LEAD (L0) & tỷ lệ chuyển đổi L0 -> L1 theo vai trò từng bạn
+    if staff_key == "linh":
+        if l0_cnt < 15:
+            items.append({
+                "rule": "RAW LEAD (Contact L0 CMS) < 15 lead/tháng (-3đ chuẩn -2đ bổ sung)",
+                "actual": f"{l0_cnt} L0",
+                "target": ">= 20 L0",
+                "pts": -5.0,
+                "status": "Trừ điểm",
+            })
+        elif l0_cnt < 20:
+            items.append({
+                "rule": "RAW LEAD (Contact L0 CMS) < 20 lead/tháng",
+                "actual": f"{l0_cnt} L0",
+                "target": ">= 20 L0",
+                "pts": -3.0,
+                "status": "Trừ điểm",
+            })
+        else:
+            items.append({
+                "rule": "RAW LEAD (Contact L0 CMS) đạt >= 20 lead/tháng",
+                "actual": f"{l0_cnt} L0",
+                "target": ">= 20 L0",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+    elif staff_key == "huong":
+        if l0_cnt < 20:
+            items.append({
+                "rule": "Cùng chịu trách nhiệm RAW LEAD kênh Video (< 20 lead/tháng)",
+                "actual": f"{l0_cnt} L0",
+                "target": ">= 20 L0",
+                "pts": -2.0,
+                "status": "Trừ điểm",
+            })
+        else:
+            items.append({
+                "rule": "RAW LEAD kênh Video đạt >= 20 lead/tháng",
+                "actual": f"{l0_cnt} L0",
+                "target": ">= 20 L0",
+                "pts": 0.0,
+                "status": "Đạt",
+            })
+
+    if staff_key in ("hang", "linh") and l0_l1_pct > 8.0:
+        items.append({
+            "rule": "Điểm cộng: Tỷ lệ chuyển đổi L0 -> L1 vượt > 8%",
+            "actual": f"{l0_l1_pct}% ({cms_biz['l1_count']}/{l0_cnt})",
+            "target": "> 8%",
+            "pts": 3.0,
+            "status": "Cộng điểm",
+        })
+
+    # Viral posts bonus (Linh / Hương: +2đ/bài >50K view, tối đa +4đ)
+    viral_total = int(fb_live.get("viral_count") or 0) + int(yt_live.get("viral_count") or 0) + int(tt_live.get("viral_count") or 0)
+    if staff_key in ("linh", "huong") and viral_total > 0:
+        v_pts = min(4.0, float(viral_total) * 2.0)
+        items.append({
+            "rule": "Điểm cộng: Bài/video đạt viral (> 50K view)",
+            "actual": f"{viral_total} bài",
+            "target": ">= 1 bài",
+            "pts": v_pts,
+            "status": "Cộng điểm",
+        })
+
+    auto_deduct = round(sum(x["pts"] for x in items if x["pts"] < 0), 1)
+    auto_bonus = round(sum(x["pts"] for x in items if x["pts"] > 0), 1)
+    auto_score = max(0.0, round(100.0 + auto_deduct + auto_bonus, 1))
+    if auto_score >= 90:
+        grade = "XUẤT SẮC"
+        kpi_pct = 100.0
+    elif auto_score >= 80:
+        grade = "TỐT"
+        kpi_pct = 90.0
+    elif auto_score >= 70:
+        grade = "ĐẠT"
+        kpi_pct = 80.0
+    else:
+        grade = "CHƯA ĐẠT"
+        kpi_pct = 0.0
+
+    return {
+        "auto_deduct": auto_deduct,
+        "auto_bonus": auto_bonus,
+        "auto_score": auto_score,
+        "auto_kpi_pct": kpi_pct,
+        "auto_grade": grade,
+        "auto_items": items,
+    }
+
+
 def run_marketing_p3(
-    month: int = 10,
+    month: int = 11,
+    year: int = 2026,
+    force_refresh: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     def prog(msg: str):
         if on_progress:
             on_progress(msg)
 
-    m_sel = max(6, min(12, int(month or 10)))
+    m_sel = max(1, min(12, int(month or 11)))
+    y_sel = max(2024, min(2030, int(year or 2026)))
 
+    # 1. Fetch live CMS business metrics + social platform metrics in parallel/sequence
+    prog(f"Đang trích xuất chỉ số thực tế CMS & Nền tảng cho T{m_sel:02d}/{y_sel}...")
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        f_cms = ex.submit(_fetch_cms_monthly_business_metrics, m_sel, y_sel, force_refresh, None)
+        f_fb = ex.submit(_fetch_facebook_monthly_live, m_sel, y_sel, force_refresh)
+        f_yt = ex.submit(_fetch_youtube_monthly_live, m_sel, y_sel, force_refresh)
+        f_tt = ex.submit(_fetch_tiktok_monthly_live, m_sel, y_sel, force_refresh)
+        cms_biz = f_cms.result()
+        fb_live = f_fb.result()
+        yt_live = f_yt.result()
+        tt_live = f_tt.result()
+
+    targets = _read_monthly_p3_targets(m_sel)
+
+    # 2. Build exhaustive live metrics showcase table (matching every question the user asked)
+    def _status_vs(val: Optional[float], tgt: float) -> str:
+        if val is None or tgt <= 0:
+            return "Tham khảo"
+        if val >= 1.5 * tgt:
+            return "Vượt >150%"
+        return "Đạt" if val >= tgt else "Chưa đạt"
+
+    ret_mkt_txt = f"{cms_biz['mkt_retention_pct']}%" if cms_biz.get("mkt_retention_pct") is not None else "-"
+    ret_comp_txt = f"{cms_biz['company_retention_pct']}%" if cms_biz.get("company_retention_pct") is not None else "-"
+    top_mkt_owners = ", ".join(f"{k}: {v:,.0f} đ" for k, v in list((cms_biz.get("mkt_staff_rev") or {}).items())[:4])
+
+    live_metrics = [
+        {
+            "metric": "Doanh số toàn Công ty trong tháng",
+            "source": "CMS ExportDbOrderProfit (VIP)",
+            "actual_display": f"{cms_biz['company_revenue_vnd']:,.0f} đ ({cms_biz['company_orders']:,} đơn)",
+            "target_display": "Đối chiếu toàn cty",
+            "status": "Thực tế CMS",
+            "note": f"{cms_biz['company_active_customers']} KH phát sinh đơn hoàn thành",
+        },
+        {
+            "metric": "Doanh số từ Marketing trong tháng",
+            "source": "CMS (Cột Marketing có gắn tên)",
+            "actual_display": f"{cms_biz['mkt_revenue_vnd']:,.0f} đ ({cms_biz['mkt_orders']} đơn)",
+            "target_display": f"{targets['target_mkt_revenue']:,.0f} đ",
+            "status": _status_vs(cms_biz["mkt_revenue_vnd"], targets["target_mkt_revenue"]),
+            "note": top_mkt_owners or "Chưa có đơn gắn Marketing",
+        },
+        {
+            "metric": "Số lượng KH mới Toàn công ty trong tháng",
+            "source": "CMS Dashboard & Đơn đầu (-1)",
+            "actual_display": f"{cms_biz['company_new_cust_db']} KH (Dashboard) | {cms_biz['company_new_cust_first_order']} đơn -1",
+            "target_display": "Theo dõi tăng trưởng",
+            "status": "Thực tế CMS",
+            "note": "Dashboard = tạo/kích hoạt; đơn -1 = có đơn đầu hoàn thành trong tháng",
+        },
+        {
+            "metric": "Số lượng KH mới từ Marketing trong tháng",
+            "source": "CMS (Đơn -1 có gắn Marketing)",
+            "actual_display": f"{cms_biz['mkt_new_cust_first_order']} KH mới",
+            "target_display": f"{int(targets['target_new_customers'])} KH",
+            "status": _status_vs(cms_biz["mkt_new_cust_first_order"], targets["target_new_customers"]),
+            "note": "Đơn hoàn thành mã xxx-1 có nhân sự Marketing",
+        },
+        {
+            "metric": "Doanh số của KH mới tạo ra trong tháng (Toàn cty / MKT)",
+            "source": "CMS ExportDbOrderProfit (Đơn KH -1)",
+            "actual_display": f"MKT: {cms_biz['mkt_new_cust_rev_vnd']:,.0f} đ | Toàn cty: {cms_biz['company_new_cust_rev_vnd']:,.0f} đ",
+            "target_display": f"MKT >= {targets['target_new_mkt_revenue']:,.0f} đ",
+            "status": _status_vs(cms_biz["mkt_new_cust_rev_vnd"], targets["target_new_mkt_revenue"]),
+            "note": "Tổng Doanh thu VIP từ các KH có đơn đầu tiên (-1) trong tháng",
+        },
+        {
+            "metric": "Tỷ lệ giữ chân Khách hàng (vs tháng trước)",
+            "source": "CMS Cohort Tháng T vs T-1",
+            "actual_display": f"MKT: {ret_mkt_txt} | Toàn cty: {ret_comp_txt}",
+            "target_display": f"{targets['target_retention_pct']}%",
+            "status": _status_vs(cms_biz.get("mkt_retention_pct"), targets["target_retention_pct"]),
+            "note": "% KH có đơn tháng trước tiếp tục có đơn tháng này",
+        },
+        {
+            "metric": "Số L0 mới tạo -> L1 (Chuyển TK chính thức) & Tỷ lệ",
+            "source": "CMS SearchRawData & SearchCustomer",
+            "actual_display": f"{cms_biz['l0_count']} L0 -> {cms_biz['l1_count']} L1 ({cms_biz['l0_l1_pct']}%)",
+            "target_display": ">= 20 L0 | Cộng > 8% L1",
+            "status": "Đạt" if cms_biz["l0_count"] >= 20 else "Chưa đạt",
+            "note": f"Có đơn L2: {cms_biz['l2_count']} | TB chuyển L0->L1: {cms_biz['avg_days_to_l1'] or '-'} ngày",
+        },
+        {
+            "metric": "View TB Facebook / bài",
+            "source": fb_live.get("source_label") or "Meta Graph API",
+            "actual_display": f"{fb_live['avg_views']:,.0f} view ({fb_live.get('posts_count', 0)} bài)" if fb_live.get("avg_views") is not None else "Chưa có dữ liệu",
+            "target_display": ">= 700 view/bài",
+            "status": _status_vs(fb_live.get("avg_views"), 700.0) if fb_live.get("avg_views") is not None else "Chờ dữ liệu",
+            "note": f"Followers: {fb_live.get('followers', 0):,} | Tương tác tháng: {fb_live.get('engagements', 0):,}",
+        },
+        {
+            "metric": "View TB YouTube / video",
+            "source": yt_live.get("source_label") or "YouTube Live",
+            "actual_display": f"{yt_live['avg_views']:,.0f} view ({yt_live.get('video_count', 0)} clip)" if yt_live.get("avg_views") is not None else "Chưa có dữ liệu",
+            "target_display": ">= 1,000 view/video",
+            "status": _status_vs(yt_live.get("avg_views"), 1000.0) if yt_live.get("avg_views") is not None else "Chờ dữ liệu",
+            "note": yt_live.get("api_note", ""),
+        },
+        {
+            "metric": "View TB TikTok / video",
+            "source": tt_live.get("source_label") or "TikTok Sheet / Ads",
+            "actual_display": f"{tt_live['avg_views']:,.0f} view ({tt_live.get('video_count', 0)} clip)" if tt_live.get("avg_views") is not None else "Chưa có dữ liệu",
+            "target_display": ">= 2,000 view/video",
+            "status": _status_vs(tt_live.get("avg_views"), 2000.0) if tt_live.get("avg_views") is not None else "Chờ dữ liệu",
+            "note": tt_live.get("api_note", ""),
+        },
+    ]
+
+    # 3. Read Excel P3 sheets (T6..T12) + Compute Auto Score per staff
     staff_specs = [
         {
             "key": "hang",
@@ -1160,60 +2208,54 @@ def run_marketing_p3(
         },
     ]
 
-    prog("Đang đọc bảng điểm P3 từ OneDrive Phòng Marketing (Hằng, Linh, Hương)...")
+    prog("Đang tính điểm P3 tự động và đối chiếu file Excel Hằng, Linh, Hương...")
     staff_summary: List[Dict[str, Any]] = []
     monthly_matrix: List[Dict[str, Any]] = []
 
     for spec in staff_specs:
         fp = spec["file"]
-        if not fp.exists():
-            raise FileNotFoundError(f"Không tìm thấy file P3 OneDrive: {fp}")
-
-        wb = openpyxl.load_workbook(fp, data_only=True, read_only=True)
-        parsed_sheets: Dict[str, Dict[str, Any]] = {}
-        try:
-            for sh in spec["sheets"]:
-                if sh in wb.sheetnames:
-                    parsed_sheets[sh] = _parse_p3_sheet(wb[sh])
-        finally:
-            wb.close()
-
-        # Pick best sheet per month T6..T12 (preferring sheets that have actual scored activity)
         resolved_by_month: Dict[int, Dict[str, Any]] = {}
-        for mm in range(6, 13):
-            chosen_sh = ""
-            chosen_data: Optional[Dict[str, Any]] = None
-            for sh in spec["sheets"]:
-                pdata = parsed_sheets.get(sh)
-                if not pdata:
-                    continue
-                md = pdata["months"].get(mm)
-                if md and md["is_scored"]:
-                    chosen_sh = sh
-                    chosen_data = md
-                    break
-            if chosen_data is None:
+        if fp.exists():
+            wb = openpyxl.load_workbook(fp, data_only=True, read_only=True)
+            parsed_sheets: Dict[str, Dict[str, Any]] = {}
+            try:
+                for sh in spec["sheets"]:
+                    if sh in wb.sheetnames:
+                        parsed_sheets[sh] = _parse_p3_sheet(wb[sh])
+            finally:
+                wb.close()
+
+            for mm in range(6, 13):
+                chosen_sh = ""
+                chosen_data: Optional[Dict[str, Any]] = None
                 for sh in spec["sheets"]:
                     pdata = parsed_sheets.get(sh)
-                    if pdata and mm in pdata["months"]:
+                    if pdata and mm in pdata["months"] and pdata["months"][mm]["is_scored"]:
                         chosen_sh = sh
                         chosen_data = pdata["months"][mm]
                         break
-            if chosen_data is not None:
-                resolved_by_month[mm] = {"sheet": chosen_sh, **chosen_data}
+                if chosen_data is None:
+                    for sh in spec["sheets"]:
+                        pdata = parsed_sheets.get(sh)
+                        if pdata and mm in pdata["months"]:
+                            chosen_sh = sh
+                            chosen_data = pdata["months"][mm]
+                            break
+                if chosen_data is not None:
+                    resolved_by_month[mm] = {"sheet": chosen_sh, **chosen_data}
 
-        sel_data = resolved_by_month.get(m_sel) or {
-            "sheet": "-",
+        sel_excel = resolved_by_month.get(m_sel) or {
+            "sheet": spec["sheets"][0],
             "total_deduct": 0.0,
             "total_bonus": 0.0,
-            "final_score": 0.0,
-            "kpi_pct": 0.0,
-            "grade": "Chưa có sheet",
+            "final_score": 100.0,
+            "kpi_pct": 100.0,
+            "grade": "Chưa chấm",
             "is_scored": False,
             "items": [],
-            "violation_count": 0,
-            "bonus_count": 0,
         }
+
+        auto_res = _auto_score_staff_p3(spec["key"], cms_biz, fb_live, yt_live, tt_live, targets)
 
         staff_summary.append(
             {
@@ -1221,16 +2263,19 @@ def run_marketing_p3(
                 "name": spec["name"],
                 "role": spec["role"],
                 "file_name": fp.name,
-                "sheet_used": sel_data["sheet"],
-                "is_scored": sel_data["is_scored"],
-                "total_deduct": sel_data["total_deduct"],
-                "total_bonus": sel_data["total_bonus"],
-                "final_score": sel_data["final_score"],
-                "kpi_pct": sel_data["kpi_pct"],
-                "grade": sel_data["grade"] if sel_data["is_scored"] else f"Chưa chấm ({sel_data['final_score']} mặc định)",
-                "violation_count": sel_data["violation_count"],
-                "bonus_count": sel_data["bonus_count"],
-                "items": sel_data["items"],
+                "sheet_used": sel_excel["sheet"],
+                "auto_deduct": auto_res["auto_deduct"],
+                "auto_bonus": auto_res["auto_bonus"],
+                "auto_score": auto_res["auto_score"],
+                "auto_kpi_pct": auto_res["auto_kpi_pct"],
+                "auto_grade": auto_res["auto_grade"],
+                "auto_items": auto_res["auto_items"],
+                "is_excel_scored": sel_excel["is_scored"],
+                "excel_deduct": sel_excel["total_deduct"],
+                "excel_bonus": sel_excel["total_bonus"],
+                "excel_score": sel_excel["final_score"],
+                "excel_grade": sel_excel["grade"] if sel_excel["is_scored"] else "Chưa chấm",
+                "excel_items": sel_excel["items"],
             }
         )
 
@@ -1243,8 +2288,6 @@ def run_marketing_p3(
                     "score": md["final_score"],
                     "grade": md["grade"],
                     "is_scored": md["is_scored"],
-                    "deduct": md["total_deduct"],
-                    "bonus": md["total_bonus"],
                 }
                 if md
                 else None
@@ -1253,33 +2296,39 @@ def run_marketing_p3(
 
     DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
     ts_str = datetime.now(VN_TZ).strftime("%Y%m%d_%H%M%S")
-    csv_name = f"marketing_p3_T{m_sel:02d}_2026_{ts_str}.csv"
+    csv_name = f"marketing_p3_auto_T{m_sel:02d}_{y_sel}_{ts_str}.csv"
     csv_path = DOWNLOADS_DIR / csv_name
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["Thang", "Nhan_Su", "Vi_Tri", "Sheet_Nguon", "Da_Cham", "Tong_Tru", "Tong_Cong", "Diem_Cuoi", "KPI_Pct", "Xep_Loai"])
+        w.writerow(["PHAN 1: CHI SO THUC TE CMS & NEN TANG", f"T{m_sel:02d}/{y_sel}"])
+        w.writerow(["Chi_So", "Nguon", "Thuc_Te", "Muc_Tieu", "Danh_Gia", "Ghi_Chu"])
+        for lm in live_metrics:
+            w.writerow([lm["metric"], lm["source"], lm["actual_display"], lm["target_display"], lm["status"], lm["note"]])
+        w.writerow([])
+        w.writerow(["PHAN 2: DIEM P3 TU DONG vs EXCEL CHAM TAY"])
+        w.writerow(["Nhan_Su", "Vi_Tri", "Tru_Tu_Dong", "Cong_Tu_Dong", "Diem_P3_Tu_Dong", "Xep_Loai_Tu_Dong", "Diem_Excel", "Trang_Thai_Excel"])
         for s in staff_summary:
             w.writerow([
-                f"T{m_sel}/2026",
-                s["name"],
-                s["role"],
-                s["sheet_used"],
-                "Đã chấm" if s["is_scored"] else "Chưa chấm",
-                s["total_deduct"],
-                s["total_bonus"],
-                s["final_score"],
-                s["kpi_pct"],
-                s["grade"],
+                s["name"], s["role"], s["auto_deduct"], s["auto_bonus"], s["auto_score"],
+                s["auto_grade"], s["excel_score"] if s["is_excel_scored"] else "-", s["excel_grade"],
             ])
 
-    parts = [
-        f"{s['name'].split()[-1]}: {s['final_score']}đ ({s['grade']})"
-        for s in staff_summary
-    ]
-    summary = f"Đánh giá P3 Marketing T{m_sel:02d}/2026: " + " | ".join(parts)
+    parts = [f"{s['name'].split()[-1]}: {s['auto_score']}đ ({s['auto_grade']})" for s in staff_summary]
+    summary = (
+        f"P3 Tự động T{m_sel:02d}/{y_sel}: "
+        + " | ".join(parts)
+        + f" || DS Cty: {cms_biz['company_revenue_vnd']:,.0f} đ | DS MKT: {cms_biz['mkt_revenue_vnd']:,.0f} đ | L0->L1: {cms_biz['l1_count']}/{cms_biz['l0_count']} ({cms_biz['l0_l1_pct']}%)"
+    )
 
     return {
         "month": m_sel,
+        "year": y_sel,
+        "cms_biz": {k: v for k, v in cms_biz.items() if k != "mkt_staff_rev"},
+        "fb_live": fb_live,
+        "yt_live": yt_live,
+        "tt_live": tt_live,
+        "targets": targets,
+        "live_metrics": live_metrics,
         "staff_summary": staff_summary,
         "monthly_matrix": monthly_matrix,
         "csv_file": csv_name,
