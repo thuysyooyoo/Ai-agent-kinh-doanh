@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Eureka Command Center — Điều hành CMS &amp; Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207i" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207j" />
 </head>
 <body>
   <!-- LOGIN OVERLAY (Dùng chung tài khoản Supabase của Trang Ước tính giá) -->
@@ -332,31 +332,130 @@
           <div class="panel" id="qt-nhansu">
             <div class="panel-head">
               <div>
-                <h2>Nhân sự &amp; Đánh giá P3</h2>
-                <p class="muted">Đang xây dựng – Chặng 4.</p>
+                <h2>Nhân sự &amp; Đánh giá P3 PKD</h2>
+                <p class="muted">Tổng hợp <strong>Lợi nhuận (Doanh số)</strong>, KH mới (đơn -1), Tỷ lệ giữ chân &amp; Phễu L0-&gt;L1 theo <strong>Phòng Kinh Doanh (PKD 1 / PKD 2 / PKD 3)</strong>, tự động chấm P3 Quản lý (GĐKD &amp; Trưởng PKD) đối chiếu file HR và bảng KPI từng Sale NVKD.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python CMS + Excel HR</span>
               </div>
             </div>
-            <p class="muted">Dashboard theo vai trò, SLA &amp; lỗi P3, Đánh giá P3 BP Quản lý và P3 NVKD.</p>
+            <div class="card-inputs three-col">
+              <label>Tháng đánh giá
+                <select id="in-qt-p3-month">
+                  <option value="1">Tháng 1</option>
+                  <option value="2">Tháng 2</option>
+                  <option value="3">Tháng 3</option>
+                  <option value="4">Tháng 4</option>
+                  <option value="5">Tháng 5</option>
+                  <option value="6">Tháng 6</option>
+                  <option value="7">Tháng 7</option>
+                  <option value="8">Tháng 8</option>
+                  <option value="9">Tháng 9</option>
+                  <option value="10">Tháng 10</option>
+                  <option value="11" selected>Tháng 11</option>
+                  <option value="12">Tháng 12</option>
+                </select>
+              </label>
+              <label>Năm <input type="number" id="in-qt-p3-year" value="2026" min="2024" max="2030" /></label>
+              <label>Lọc Phòng Kinh Doanh
+                <select id="in-qt-p3-pkd">
+                  <option value="ALL">Toàn khối Kinh doanh</option>
+                  <option value="PKD 1">PKD 1</option>
+                  <option value="PKD 2">PKD 2</option>
+                  <option value="PKD 3">PKD 3</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </label>
+            </div>
+            <div class="card-inputs">
+              <label class="checkbox-lbl"><input type="checkbox" id="in-qt-p3-refresh" /> Tải mới dữ liệu CMS (bỏ cache)</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('quantri-p3-pkd')">Tổng hợp KPI PKD &amp; Tính điểm P3</button>
+            </div>
           </div>
 
           <div class="panel" id="qt-baocao">
             <div class="panel-head">
               <div>
                 <h2>Báo cáo năm (format v22)</h2>
-                <p class="muted">Đang xây dựng – Chặng 4.</p>
+                <p class="muted">Tổng hợp YTD trực tiếp từ CMS theo cấu trúc <strong>SO_LIEU_KE_HOACH_2027_v22</strong> (Doanh số = Lợi nhuận thực tế), so sánh Kế hoạch 2026 từng PKD, xu hướng T1-T12, phân tầng &amp; Top 25 KH, xếp hạng Sale YTD và xuất file <strong>Excel đa sheet (.xlsx)</strong>.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">CHỈ ĐỌC</span>
+                <span class="engine-tag">Python CMS + Xuất Excel .xlsx</span>
               </div>
             </div>
-            <p class="muted">18 bảng theo format SO_LIEU_KE_HOACH_2027_v22, số liệu tính từ CMS, có nút xuất Excel.</p>
+            <div class="card-inputs three-col">
+              <label>Năm báo cáo <input type="number" id="in-qt-v22-year" value="2026" min="2024" max="2030" /></label>
+              <label>Tổng hợp đến tháng
+                <select id="in-qt-v22-tomonth">
+                  <option value="1">Tháng 1</option>
+                  <option value="2">Tháng 2</option>
+                  <option value="3">Tháng 3</option>
+                  <option value="4">Tháng 4</option>
+                  <option value="5">Tháng 5</option>
+                  <option value="6">Tháng 6</option>
+                  <option value="7">Tháng 7</option>
+                  <option value="8">Tháng 8</option>
+                  <option value="9">Tháng 9</option>
+                  <option value="10">Tháng 10</option>
+                  <option value="11" selected>Tháng 11</option>
+                  <option value="12">Tháng 12</option>
+                </select>
+              </label>
+              <label>Lọc Phòng Kinh Doanh
+                <select id="in-qt-v22-pkd">
+                  <option value="ALL">Toàn Công ty</option>
+                  <option value="PKD 1">PKD 1</option>
+                  <option value="PKD 2">PKD 2</option>
+                  <option value="PKD 3">PKD 3</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </label>
+            </div>
+            <div class="card-inputs">
+              <label class="checkbox-lbl"><input type="checkbox" id="in-qt-v22-refresh" /> Tải mới tháng hiện tại từ CMS (bỏ cache)</label>
+            </div>
+            <div class="row-gap" style="margin-top:10px">
+              <button class="btn btn-primary" type="button" onclick="runReadAction('quantri-report-v22')">Tổng hợp Báo cáo v22 &amp; Xuất Excel</button>
+            </div>
           </div>
 
           <div class="panel" id="qt-thuvien">
             <div class="panel-head">
               <div>
-                <h2>Thư viện quy trình PKD</h2>
-                <p class="muted">Đang xây dựng – Chặng 4.</p>
+                <h2>Thư viện quy trình, Policy &amp; Biểu mẫu PKD</h2>
+                <p class="muted">Tra cứu trực tiếp tài liệu nội bộ PKD (SOP, Quy chuẩn Kinh doanh, Đào tạo Sale, Bảng giá &amp; Biểu mẫu OneDrive), đọc nhanh <code>.md</code> / <code>.docx</code> / <code>.xlsx</code> ngay trên trình duyệt hoặc tải file gốc.</p>
+              </div>
+              <div class="row-gap">
+                <span class="badge badge-read">SẴN SÀNG</span>
+                <span class="engine-tag">Python Knowledge &amp; OneDrive</span>
               </div>
             </div>
-            <p class="muted">JD, Quy trình, Policy, SOP, Task-SLA của PKD.</p>
+            <div class="card-inputs three-col">
+              <label>Tìm tài liệu <input type="text" id="in-lib-search" placeholder="VD: P3, VIP, SOP, cước, biểu mẫu..." onkeydown="if(event.key==='Enter'){loadLibrary(true);}" /></label>
+              <label>Nhóm tài liệu
+                <select id="in-lib-cat" onchange="loadLibrary(true)">
+                  <option value="ALL">Tất cả nhóm tài liệu</option>
+                </select>
+              </label>
+              <div style="display:flex;align-items:flex-end">
+                <button class="btn btn-primary btn-block" type="button" onclick="loadLibrary(true)">Tìm kiếm / Làm mới thư viện</button>
+              </div>
+            </div>
+            <div id="lib-docs-status" class="muted" style="margin:10px 0 8px">Bấm Tìm kiếm hoặc mở tab này để tải danh mục tài liệu PKD...</div>
+            <div class="table-wrap max-h" id="lib-docs-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Tên tài liệu</th><th>Nhóm</th><th>Định dạng</th><th class="num">Dung lượng</th><th>Cập nhật</th><th style="text-align:right">Thao tác</th></tr>
+                </thead>
+                <tbody id="lib-docs-body">
+                  <tr><td colspan="6" class="muted">Đang chờ nạp danh sách...</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -425,8 +524,17 @@
                 </select>
               </label>
             </div>
-            <div class="card-inputs two-col">
+            <div class="card-inputs three-col">
               <label>Lọc nhân viên Sale <input type="text" id="in-mk-fn-sale" placeholder="VD: Huyền, Quỳnh Anh (trống = tất cả)" /></label>
+              <label>Lọc Phòng Kinh Doanh
+                <select id="in-mk-fn-pkd">
+                  <option value="ALL">Tất cả PKD</option>
+                  <option value="PKD 1">PKD 1</option>
+                  <option value="PKD 2">PKD 2</option>
+                  <option value="PKD 3">PKD 3</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </label>
               <label class="checkbox-lbl"><input type="checkbox" id="in-mk-fn-refresh" /> Tải mới trực tiếp từ CMS (bỏ cache)</label>
             </div>
             <div class="row-gap" style="margin-top:10px">
@@ -450,7 +558,16 @@
               <label>Đến ngày <input type="text" id="in-mk-rk-to" placeholder="dd/MM/yyyy" /></label>
               <label>Số L0 tối thiểu <input type="number" id="in-mk-rk-min" value="1" min="1" max="100" /></label>
             </div>
-            <div class="card-inputs">
+            <div class="card-inputs two-col">
+              <label>Lọc Phòng Kinh Doanh
+                <select id="in-mk-rk-pkd">
+                  <option value="ALL">Tất cả PKD</option>
+                  <option value="PKD 1">PKD 1</option>
+                  <option value="PKD 2">PKD 2</option>
+                  <option value="PKD 3">PKD 3</option>
+                  <option value="Khác">Khác</option>
+                </select>
+              </label>
               <label class="checkbox-lbl"><input type="checkbox" id="in-mk-rk-refresh" /> Tải mới trực tiếp từ CMS (bỏ cache)</label>
             </div>
             <div class="row-gap" style="margin-top:10px">
@@ -462,7 +579,7 @@
             <div class="panel-head">
               <div>
                 <h2>KPI &amp; Đánh giá P3 Marketing</h2>
-                <p class="muted">Tự động trích xuất chỉ số thực tế từ <strong>CMS</strong> (Doanh số công ty, Doanh số MKT, KH mới, DS KH mới, Tỷ lệ giữ chân, Phễu L0 -&gt; L1) &amp; <strong>View TB Facebook / YouTube / TikTok</strong> để tự tính điểm P3 thực tế cho <strong>Hằng, Linh, Hương</strong> (kèm đối chiếu file Excel chấm tay).</p>
+                <p class="muted">Tự động trích xuất chỉ số thực tế từ <strong>CMS</strong> (Doanh số = <strong>Lợi nhuận thực tế</strong> toàn Cty &amp; MKT, KH mới, Lợi nhuận KH mới, Tỷ lệ giữ chân, Phễu L0 -&gt; L1) &amp; <strong>View TB Facebook / YouTube / TikTok</strong> để tự tính điểm P3 thực tế cho <strong>Hằng, Linh, Hương</strong> (kèm đối chiếu file Excel chấm tay).</p>
               </div>
               <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
@@ -1089,8 +1206,28 @@
     </div>
   </div>
 
+  <!-- MODAL: PKD LIBRARY DOCUMENT VIEWER -->
+  <div class="modal-backdrop hidden" id="modal-doc-view">
+    <div class="modal modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="modal-doc-title">Chi tiết tài liệu PKD</h3>
+          <div class="muted" id="modal-doc-meta" style="font-size:12px"></div>
+        </div>
+        <button class="btn-icon" onclick="closeModal('modal-doc-view')">&times;</button>
+      </div>
+      <div class="modal-body" id="modal-doc-body" style="max-height:66vh;overflow-y:auto">
+        <p class="muted">Đang tải nội dung tài liệu...</p>
+      </div>
+      <div class="modal-foot">
+        <a class="btn btn-primary hidden" id="btn-doc-download" href="#" target="_blank" rel="noopener">Tải xuống file gốc</a>
+        <button class="btn btn-ghost" type="button" onclick="closeModal('modal-doc-view')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207i"></script>
+  <script src="/static/app.js?v=20261207j"></script>
 </body>
 </html>

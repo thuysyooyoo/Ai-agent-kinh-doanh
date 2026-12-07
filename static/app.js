@@ -77,6 +77,8 @@ const state = {
   currentEmailEntryId: "",
   quotationUrl: "",
   authUser: null,
+  libraryLoaded: false,
+  libraryDocs: [],
 };
 
 const SUPA_URL = "https://ilnthvhyzgqyfavgyeoa.supabase.co";
@@ -1349,6 +1351,7 @@ async function runReadAction(actionId) {
       to_date: document.getElementById("in-mk-fn-to").value.trim(),
       channel: document.getElementById("in-mk-fn-channel").value || "ALL",
       sale: document.getElementById("in-mk-fn-sale").value.trim(),
+      pkd: document.getElementById("in-mk-fn-pkd")?.value || "ALL",
       force_refresh: Boolean(document.getElementById("in-mk-fn-refresh")?.checked),
     };
     showResultPanel("Đang phân tích Phễu Contact L0 -> L1...", "Đang đối chiếu Contact RAW (L0) và Tài khoản chính thức (L1) trên CMS...", "<p>Vui lòng đợi vài giây...</p>");
@@ -1357,6 +1360,7 @@ async function runReadAction(actionId) {
       from_date: document.getElementById("in-mk-rk-from").value.trim(),
       to_date: document.getElementById("in-mk-rk-to").value.trim(),
       min_l0: Number(document.getElementById("in-mk-rk-min").value || 1),
+      pkd: document.getElementById("in-mk-rk-pkd")?.value || "ALL",
       force_refresh: Boolean(document.getElementById("in-mk-rk-refresh")?.checked),
     };
     showResultPanel("Đang xếp hạng Sale chốt từ L0...", "Đang tính tỷ lệ L0 -> L1 và tốc độ chuyển đổi từng Sale trên CMS...", "<p>Vui lòng đợi vài giây...</p>");
@@ -1368,8 +1372,32 @@ async function runReadAction(actionId) {
     };
     showResultPanel(
       "Đang trích xuất CMS & Tính điểm P3 Marketing...",
-      "Đang tải Doanh số Cty, Doanh số MKT, KH mới, Giữ chân KH, L0->L1 & View TB Facebook/YouTube/TikTok...",
+      "Đang tải Lợi nhuận Cty & MKT, KH mới, Giữ chân KH, L0->L1 & View TB Facebook/YouTube/TikTok...",
       "<p>Vui lòng đợi 5-10 giây...</p>"
+    );
+  } else if (actionId === "quantri-p3-pkd") {
+    payload = {
+      month: Number(document.getElementById("in-qt-p3-month").value || 11),
+      year: Number(document.getElementById("in-qt-p3-year").value || 2026),
+      pkd: document.getElementById("in-qt-p3-pkd")?.value || "ALL",
+      force_refresh: Boolean(document.getElementById("in-qt-p3-refresh")?.checked),
+    };
+    showResultPanel(
+      "Đang tổng hợp KPI PKD & Đánh giá P3 Quản lý...",
+      "Đang trích xuất Lợi nhuận (Doanh số) theo PKD, Sale NVKD, Giữ chân KH, L0->L1 & file Đánh giá P3 HR...",
+      "<p>Vui lòng đợi 5-15 giây...</p>"
+    );
+  } else if (actionId === "quantri-report-v22") {
+    payload = {
+      year: Number(document.getElementById("in-qt-v22-year").value || 2026),
+      to_month: Number(document.getElementById("in-qt-v22-tomonth").value || 11),
+      pkd: document.getElementById("in-qt-v22-pkd")?.value || "ALL",
+      force_refresh: Boolean(document.getElementById("in-qt-v22-refresh")?.checked),
+    };
+    showResultPanel(
+      "Đang tổng hợp Báo cáo năm v22 & Xuất Excel đa sheet...",
+      "Đang tổng hợp dữ liệu CMS các tháng T01..T" + String(payload.to_month).padStart(2, "0") + "/" + payload.year + " và dựng workbook 5 sheet...",
+      "<p>Vui lòng đợi trong giây lát...</p>"
     );
   }
 
@@ -1977,7 +2005,7 @@ function renderDirectActionResult(actionId, r, job) {
         <td><strong>${esc(c.customer_code || "-")}</strong></td>
         <td><strong>${esc(c.full_name)}</strong><br/><span class="muted">${esc(c.phone)}</span></td>
         <td>${esc(c.channel)}<br/><span class="muted">${esc(c.source_name)}</span></td>
-        <td>${esc(c.sale_name)}</td>
+        <td>${esc(c.sale_name)}<br/><span class="badge badge-dry" style="font-size:10px">${esc(c.sale_pkd || "-")}</span></td>
         <td>${esc(c.l0_date)}</td>
         <td>${esc(c.l1_date)}</td>
         <td class="num">${c.days_to_l1 !== null && c.days_to_l1 !== undefined ? `<strong>${c.days_to_l1}d</strong> <span class="muted">(${c.hours_to_l1}h)</span>` : "-"}</td>
@@ -2020,6 +2048,7 @@ function renderDirectActionResult(actionId, r, job) {
       <tr>
         <td><strong>${x.rank === 1 ? "Top 1" : esc(x.rank)}</strong></td>
         <td><strong>${esc(x.sale_name)}</strong></td>
+        <td><span class="badge badge-dry">${esc(x.sale_pkd || "-")}</span></td>
         <td class="num">${fmtNum(x.l0_count)}</td>
         <td class="num"><strong>${fmtNum(x.l1_count)}</strong></td>
         <td class="num"><span class="badge ${x.conv_l0_l1_pct >= 20 ? "badge-read" : x.conv_l0_l1_pct > 0 ? "badge-dry" : ""}">${x.conv_l0_l1_pct}%</span></td>
@@ -2038,7 +2067,7 @@ function renderDirectActionResult(actionId, r, job) {
       `${kpis}
       <h4>Bảng xếp hạng Sale chốt từ Contact L0 (${esc(r.from_date)} - ${esc(r.to_date)})</h4>
       <div class="table-wrap max-h">
-        <table class="data-table"><thead><tr><th>Hạng</th><th>Nhân viên Sale</th><th class="num">L0 nhận</th><th class="num">Chốt L1</th><th class="num">% Chốt L0-&gt;L1</th><th class="num">TB ngày chốt</th><th class="num">Lên đơn L2</th><th class="num">Tổng đơn</th><th>Nguồn chính</th><th>Mã KH L1</th></tr></thead><tbody>${rkRows || "<tr><td colspan='10' class='muted'>Không có dữ liệu Sale trong kỳ.</td></tr>"}</tbody></table>
+        <table class="data-table"><thead><tr><th>Hạng</th><th>Nhân viên Sale</th><th>PKD</th><th class="num">L0 nhận</th><th class="num">Chốt L1</th><th class="num">% Chốt L0-&gt;L1</th><th class="num">TB ngày chốt</th><th class="num">Lên đơn L2</th><th class="num">Tổng đơn</th><th>Nguồn chính</th><th>Mã KH L1</th></tr></thead><tbody>${rkRows || "<tr><td colspan='11' class='muted'>Không có dữ liệu Sale trong kỳ.</td></tr>"}</tbody></table>
       </div>`,
       { summaryText: r.summary || job.summary, csvFile: r.csv_file }
     );
@@ -2054,14 +2083,14 @@ function renderDirectActionResult(actionId, r, job) {
     const kpiHtml = `
       <div class="kpi-row">
         <div class="kpi-box">
-          <div class="kpi-lbl">Doanh số Cty / Marketing (T${esc(r.month)}/${esc(r.year)})</div>
+          <div class="kpi-lbl">Doanh số (= Lợi nhuận) Cty / MKT (T${esc(r.month)}/${esc(r.year)})</div>
           <div class="kpi-val">${fmtNum(biz.company_revenue_vnd || 0)} đ</div>
-          <div class="muted">Từ MKT: <strong>${fmtNum(biz.mkt_revenue_vnd || 0)} đ</strong> (${fmtNum(biz.mkt_orders || 0)}/${fmtNum(biz.company_orders || 0)} đơn)</div>
+          <div class="muted">LN từ MKT: <strong>${fmtNum(biz.mkt_revenue_vnd || 0)} đ</strong> (${fmtNum(biz.mkt_orders || 0)}/${fmtNum(biz.company_orders || 0)} đơn)</div>
         </div>
         <div class="kpi-box">
-          <div class="kpi-lbl">KH mới (Cty / MKT) &amp; Doanh số KH mới</div>
+          <div class="kpi-lbl">KH mới (Cty / MKT) &amp; Lợi nhuận KH mới</div>
           <div class="kpi-val">${fmtNum(biz.mkt_new_cust_first_order || 0)} KH MKT · ${fmtNum(biz.company_new_cust_db || 0)} Cty</div>
-          <div class="muted">DS mới MKT: <strong>${fmtNum(biz.mkt_new_cust_rev_vnd || 0)} đ</strong> · Cty: ${fmtNum(biz.company_new_cust_rev_vnd || 0)} đ</div>
+          <div class="muted">LN mới MKT: <strong>${fmtNum(biz.mkt_new_cust_rev_vnd || 0)} đ</strong> · Cty: ${fmtNum(biz.company_new_cust_rev_vnd || 0)} đ</div>
         </div>
         <div class="kpi-box">
           <div class="kpi-lbl">Phễu L0 -&gt; L1 &amp; Tỷ lệ giữ chân KH</div>
@@ -2167,6 +2196,265 @@ function renderDirectActionResult(actionId, r, job) {
       <div class="table-wrap">
         <table class="data-table"><thead><tr><th>Nhân sự</th><th class="num">T6</th><th class="num">T7</th><th class="num">T8</th><th class="num">T9</th><th class="num">T10</th><th class="num">T11</th><th class="num">T12</th></tr></thead><tbody>${matrixRows}</tbody></table>
       </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "quantri-p3-pkd") {
+    const ov = r.overview || {};
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box">
+          <div class="kpi-lbl">Lợi nhuận (Doanh số) [${esc(ov.pkd || r.pkd_filter || "ALL")}]</div>
+          <div class="kpi-val">${fmtNum(ov.profit_vnd || 0)} đ</div>
+          <div class="muted">KH tháng (v22/12): <strong>${fmtNum(ov.plan_month_vnd || 0)} đ</strong> (${ov.plan_kpi_pct || 0}%)</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Đơn hàng &amp; Khách hàng Active</div>
+          <div class="kpi-val">${fmtNum(ov.orders || 0)} đơn · ${fmtNum(ov.active_custs || 0)} KH</div>
+          <div class="muted">KH mới (-1): <strong>${fmtNum(ov.new_cust_cnt || 0)} KH</strong> (${fmtNum(ov.new_cust_profit_vnd || 0)} đ LN)</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Tỷ lệ Giữ chân &amp; Phễu L0 -&gt; L1</div>
+          <div class="kpi-val">${ov.retention_pct !== null && ov.retention_pct !== undefined ? `${ov.retention_pct}%` : "-"} · ${ov.l0_l1_pct || 0}%</div>
+          <div class="muted">Lead L0-&gt;L1: <strong>${fmtNum(ov.l1_count || 0)}/${fmtNum(ov.l0_count || 0)}</strong> (Chuẩn: GC &gt;75%, L0-&gt;L1 &ge;5%)</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Nhân sự đạt &ge;40tr Lợi nhuận</div>
+          <div class="kpi-val green-text">${fmtNum(ov.sales_over_40m_cnt || 0)} / ${fmtNum(ov.active_sales_cnt || 0)} NV</div>
+          <div class="muted">Tỷ lệ đạt chuẩn 40tr: <strong>${ov.sales_over_40m_pct || 0}%</strong> (Chuẩn QL: &ge;80%)</div>
+        </div>
+      </div>`;
+
+    const pkdRows = (r.pkd_summary || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.pkd)}</strong></td>
+        <td class="num"><strong>${fmtNum(x.profit_vnd)} đ</strong></td>
+        <td class="num">${fmtNum(x.plan_month_vnd)} đ</td>
+        <td class="num"><span class="badge ${x.plan_kpi_pct >= 90 ? "badge-read" : "badge-write"}">${x.plan_kpi_pct}%</span></td>
+        <td class="num">${fmtNum(x.vip_rev_vnd)} đ</td>
+        <td class="num">${fmtNum(x.orders)} / ${fmtNum(x.active_custs)}</td>
+        <td class="num">${fmtNum(x.new_cust_cnt)} (${fmtNum(x.new_cust_profit_vnd)} đ)</td>
+        <td class="num">${x.retention_pct !== null && x.retention_pct !== undefined ? `${x.retention_pct}%` : "-"}</td>
+        <td class="num">${x.l1_count}/${x.l0_count} (${x.l0_l1_pct}%)</td>
+        <td class="num">${x.sales_over_40m_cnt}/${x.active_sales_cnt} (${x.sales_over_40m_pct}%)</td>
+      </tr>`
+      )
+      .join("");
+
+    const mgmtRows = (r.mgmt_cards || [])
+      .map(
+        (m) => `
+      <tr>
+        <td><strong>${esc(m.role)}</strong></td>
+        <td><span class="badge badge-dry">${esc(m.scope)}</span></td>
+        <td class="num"><strong>${fmtNum(m.profit_vnd)} đ</strong></td>
+        <td class="num"><span class="badge ${m.plan_kpi_pct >= 90 ? "badge-read" : "badge-write"}">${m.plan_kpi_pct}%</span></td>
+        <td class="num">${m.retention_pct !== null && m.retention_pct !== undefined ? `${m.retention_pct}%` : "-"}</td>
+        <td class="num">${m.l0_l1_pct}%</td>
+        <td class="num">${esc(m.sales_over_40m_txt)}</td>
+        <td class="num"><span class="badge ${m.auto_score >= 90 ? "badge-read" : m.auto_score >= 75 ? "badge-dry" : "badge-write"}"><strong>${m.auto_score} điểm</strong></span></td>
+        <td class="num">${m.excel_scored ? `<strong>${m.excel_score} điểm</strong>` : `<span class="muted">Chưa chấm</span>`}</td>
+      </tr>`
+      )
+      .join("");
+
+    const criteriaHtml = (r.mgmt_cards || [])
+      .filter((m) => (m.criteria || []).length > 0)
+      .map((m) => {
+        const rows = m.criteria
+          .map(
+            (c) => `
+          <tr>
+            <td>${esc(c.criteria)}</td>
+            <td class="num">${c.weight_pct}%</td>
+            <td class="num">${esc(c.actual)}</td>
+            <td class="num"><strong>${c.earned_pct}%</strong></td>
+            <td><span class="badge ${c.status.includes("Chưa") ? "badge-write" : "badge-read"}">${esc(c.status)}</span></td>
+          </tr>`
+          )
+          .join("");
+        return `
+          <h4>Chi tiết chấm P3 tự động — ${esc(m.role)} (${esc(m.scope)} · ${m.auto_score} điểm)</h4>
+          <div class="table-wrap" style="margin-bottom:12px">
+            <table class="data-table"><thead><tr><th>Tiêu chí Quản lý (File Đánh giá P3_ BP Quản lý.xlsx)</th><th class="num">Trọng số</th><th class="num">Thực tế CMS</th><th class="num">Điểm quy đổi</th><th>Trạng thái</th></tr></thead><tbody>${rows}</tbody></table>
+          </div>`;
+      })
+      .join("");
+
+    const saleRows = (r.sales_rows || [])
+      .map(
+        (s) => `
+      <tr>
+        <td><strong>${s.rank}</strong></td>
+        <td><strong>${esc(s.sale_name)}</strong></td>
+        <td><span class="badge badge-dry">${esc(s.pkd)}</span></td>
+        <td class="num"><strong>${fmtNum(s.profit_vnd)} đ</strong></td>
+        <td class="num">${fmtNum(s.vip_rev_vnd)} đ</td>
+        <td class="num">${fmtNum(s.orders)}</td>
+        <td class="num">${fmtNum(s.active_custs)}</td>
+        <td class="num">${fmtNum(s.new_cust_cnt)} (${fmtNum(s.new_cust_profit_vnd)} đ)</td>
+        <td class="num">${s.retention_pct !== null && s.retention_pct !== undefined ? `${s.retention_pct}%` : "-"}</td>
+        <td class="num">${s.l1_count}/${s.l0_count} ${s.l0_l1_pct !== null && s.l0_l1_pct !== undefined ? `(${s.l0_l1_pct}%)` : ""}</td>
+        <td><span class="badge ${s.over_40m ? "badge-read" : "badge-dry"}">${s.over_40m ? "Đạt >=40tr" : "<40tr"}</span></td>
+      </tr>`
+      )
+      .join("");
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${kpis}
+      <h4>1. Tổng hợp Thực đạt theo Phòng Kinh Doanh vs Kế hoạch v22 (T${esc(r.month)}/${esc(r.year)})</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>PKD</th><th class="num">Lợi nhuận</th><th class="num">KH tháng (v22)</th><th class="num">% KH</th><th class="num">DT VIP (tham khảo)</th><th class="num">Đơn / KH</th><th class="num">KH mới (-1) &amp; LN</th><th class="num">Giữ chân</th><th class="num">L0 -&gt; L1</th><th class="num">NV &ge;40tr</th></tr></thead><tbody>${pkdRows}</tbody></table>
+      </div>
+      <h4>2. Tổng hợp Đánh giá P3 Quản lý (Tự động CMS vs File HR OneDrive)</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Chức danh</th><th>Phạm vi</th><th class="num">Lợi nhuận</th><th class="num">% KH (&ge;90%)</th><th class="num">Giữ chân (&gt;75%)</th><th class="num">Lead (&ge;5%)</th><th class="num">NV &ge;40tr</th><th class="num">P3 Tự động</th><th class="num">Excel HR</th></tr></thead><tbody>${mgmtRows}</tbody></table>
+      </div>
+      ${criteriaHtml}
+      <h4>3. Bảng KPI &amp; Lợi nhuận từng Nhân viên Kinh doanh (${(r.sales_rows || []).length} Sale)</h4>
+      <div class="table-wrap max-h">
+        <table class="data-table"><thead><tr><th>#</th><th>Sale NVKD</th><th>PKD</th><th class="num">Lợi nhuận (DS)</th><th class="num">DT VIP</th><th class="num">Đơn</th><th class="num">KH Active</th><th class="num">KH mới (-1) &amp; LN</th><th class="num">Giữ chân</th><th class="num">L0 -&gt; L1</th><th>Mốc 40tr</th></tr></thead><tbody>${saleRows || "<tr><td colspan='11' class='muted'>Không có dữ liệu Sale theo bộ lọc.</td></tr>"}</tbody></table>
+      </div>`,
+      { summaryText: r.summary || job.summary, csvFile: r.csv_file }
+    );
+    return;
+  }
+
+  if (actionId === "quantri-report-v22") {
+    const sc = r.scope_summary || {};
+    const xlsxUrl = r.xlsx_file
+      ? apiUrl(withTokenQuery(`/api/downloads/file?name=${encodeURIComponent(r.xlsx_file)}`))
+      : "";
+    const dlBar = xlsxUrl
+      ? `<div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+           <a class="btn btn-primary" href="${xlsxUrl}" download>Tải báo cáo Excel đa sheet (.xlsx chuẩn v22)</a>
+           <span class="muted">Bao gồm 5 sheet: B2_Tong_Hop_PKD, Xu_Huong_Thang, Phan_Tang_KH, Top_25_Khach_Hang, Xep_Hang_Sale_YTD</span>
+         </div>`
+      : "";
+
+    const kpis = `
+      <div class="kpi-row">
+        <div class="kpi-box"><div class="kpi-lbl">Lợi nhuận YTD [${esc(r.pkd_filter || "ALL")}]</div><div class="kpi-val">${fmtNum(sc.profit_vnd || 0)} đ</div><div class="muted">Từ T01 - T${String(r.to_month || 11).padStart(2, "0")}/${esc(r.year)} (${r.months_loaded || 0} tháng)</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Hoàn thành Kế hoạch Năm 2026 (v22)</div><div class="kpi-val green-text">${sc.ach_2026_pct || 0}%</div><div class="muted">KH Năm: <strong>${fmtNum(sc.plan_2026_vnd || 0)} đ</strong></div></div>
+        <div class="kpi-box"><div class="kpi-lbl">DT VIP tham khảo &amp; Biên LN</div><div class="kpi-val">${sc.margin_pct || 0}%</div><div class="muted">DT VIP: ${fmtNum(sc.vip_rev_vnd || 0)} đ</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Tổng Đơn &amp; Khách hàng YTD</div><div class="kpi-val">${fmtNum(sc.orders || 0)} đơn</div><div class="muted">${fmtNum(sc.active_custs || 0)} KH đã phát sinh giao dịch</div></div>
+      </div>`;
+
+    const pkdRows = (r.by_pkd || [])
+      .map(
+        (x) => `
+      <tr ${x.pkd === "Tổng công ty" ? 'style="background:#f8fafc;font-weight:700"' : ""}>
+        <td><strong>${esc(x.pkd)}</strong></td>
+        <td class="num">${fmtNum(x.orders)}</td>
+        <td class="num">${fmtNum(x.active_custs)}</td>
+        <td class="num">${fmtNum(x.new_cust_cnt)}</td>
+        <td class="num"><strong>${fmtNum(x.profit_vnd)} đ</strong></td>
+        <td class="num">${fmtNum(x.vip_rev_vnd)} đ</td>
+        <td class="num">${x.margin_pct}%</td>
+        <td class="num">${fmtNum(x.avg_month_profit_vnd)} đ</td>
+        <td class="num">${fmtNum(x.plan_2026_vnd)} đ</td>
+        <td class="num"><span class="badge ${x.ach_2026_pct >= 80 ? "badge-read" : "badge-dry"}">${x.ach_2026_pct}%</span></td>
+        <td class="num">${fmtNum(x.base_10t_2025_vnd)} đ</td>
+      </tr>`
+      )
+      .join("");
+
+    const mRows = (r.monthly_trend || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.label)}</strong></td>
+        <td class="num">${fmtNum(x.orders)}</td>
+        <td class="num">${fmtNum(x.active_custs)}</td>
+        <td class="num">${fmtNum(x.new_cust_cnt)}</td>
+        <td class="num"><strong>${fmtNum(x.profit_vnd)} đ</strong></td>
+        <td class="num">${fmtNum(x.vip_rev_vnd)} đ</td>
+        <td class="num">${x.margin_pct}%</td>
+        <td class="num ${x.mom_pct !== null && x.mom_pct < 0 ? "red-text" : "green-text"}">${x.mom_pct !== null && x.mom_pct !== undefined ? `${x.mom_pct > 0 ? "+" : ""}${x.mom_pct}%` : "-"}</td>
+        <td class="num">${fmtNum(x.cum_profit_vnd)} đ</td>
+      </tr>`
+      )
+      .join("");
+
+    const tierRows = (r.customer_tiers || [])
+      .map(
+        (x) => `
+      <tr>
+        <td><strong>${esc(x.tier)}</strong></td>
+        <td class="num">${fmtNum(x.cust_cnt)}</td>
+        <td class="num">${fmtNum(x.orders)}</td>
+        <td class="num"><strong>${fmtNum(x.profit_vnd)} đ</strong></td>
+        <td class="num">${x.share_pct}%</td>
+      </tr>`
+      )
+      .join("");
+
+    const topCustRows = (r.top_customers || [])
+      .map(
+        (c) => `
+      <tr>
+        <td><strong>${c.rank}</strong></td>
+        <td><code>${esc(c.ccode)}</code></td>
+        <td>${esc(c.sale_name)}</td>
+        <td><span class="badge badge-dry">${esc(c.pkd)}</span></td>
+        <td class="num">${fmtNum(c.orders)}</td>
+        <td class="num"><strong>${fmtNum(c.profit_vnd)} đ</strong></td>
+        <td>${esc(c.tier)}</td>
+        <td class="num">${c.share_pct}%</td>
+      </tr>`
+      )
+      .join("");
+
+    const ytdSaleRows = (r.sale_ytd_ranking || [])
+      .map(
+        (s) => `
+      <tr>
+        <td><strong>${s.rank}</strong></td>
+        <td><strong>${esc(s.sale_name)}</strong></td>
+        <td><span class="badge badge-dry">${esc(s.pkd)}</span></td>
+        <td class="num">${fmtNum(s.orders)}</td>
+        <td class="num">${fmtNum(s.active_custs)}</td>
+        <td class="num">${fmtNum(s.new_cust_cnt)}</td>
+        <td class="num"><strong>${fmtNum(s.profit_vnd)} đ</strong></td>
+        <td class="num">${s.share_pct}%</td>
+      </tr>`
+      )
+      .join("");
+
+    const v22List = (r.v22_sheets || [])
+      .map((s) => `<code>${esc(s.sheet)}</code>: ${esc(s.title)}`)
+      .join(" &nbsp;|&nbsp; ");
+
+    showResultPanel(
+      job.title,
+      r.summary || job.summary,
+      `${dlBar}${kpis}
+      <h4>1. Kết quả Kinh doanh theo Phòng (Cấu trúc B2_Ket_Qua_2026)</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>PKD</th><th class="num">Số đơn</th><th class="num">KH Active</th><th class="num">KH mới (-1)</th><th class="num">Lợi nhuận YTD</th><th class="num">DT VIP</th><th class="num">Biên LN</th><th class="num">TB tháng</th><th class="num">KH Năm 2026</th><th class="num">% HT KH</th><th class="num">Nền 10T/25</th></tr></thead><tbody>${pkdRows}</tbody></table>
+      </div>
+      <h4>2. Xu hướng Lợi nhuận theo Tháng (T01 - T${String(r.to_month || 11).padStart(2, "0")}/${esc(r.year)})</h4>
+      <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Tháng</th><th class="num">Đơn</th><th class="num">KH Active</th><th class="num">KH mới (-1)</th><th class="num">Lợi nhuận</th><th class="num">DT VIP</th><th class="num">Biên LN</th><th class="num">MoM %</th><th class="num">Lũy kế YTD</th></tr></thead><tbody>${mRows}</tbody></table>
+      </div>
+      <h4>3. Phân tầng Khách hàng YTD &amp; Top 25 Khách hàng đóng góp Lợi nhuận cao nhất</h4>
+      <div class="table-wrap" style="margin-bottom:10px">
+        <table class="data-table"><thead><tr><th>Phân tầng</th><th class="num">Số KH</th><th class="num">Số đơn</th><th class="num">Tổng Lợi nhuận YTD</th><th class="num">Tỷ trọng</th></tr></thead><tbody>${tierRows}</tbody></table>
+      </div>
+      <div class="table-wrap max-h" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>#</th><th>Mã KH</th><th>Sale phụ trách</th><th>PKD</th><th class="num">Số đơn</th><th class="num">Lợi nhuận YTD</th><th>Phân tầng</th><th class="num">Tỷ trọng</th></tr></thead><tbody>${topCustRows || "<tr><td colspan='8' class='muted'>Chưa có dữ liệu.</td></tr>"}</tbody></table>
+      </div>
+      <h4>4. Xếp hạng Nhân viên Kinh doanh YTD (${(r.sale_ytd_ranking || []).length} Sale dẫn đầu)</h4>
+      <div class="table-wrap max-h" style="margin-bottom:12px">
+        <table class="data-table"><thead><tr><th>#</th><th>Sale NVKD</th><th>PKD</th><th class="num">Đơn</th><th class="num">KH Active</th><th class="num">KH mới (-1)</th><th class="num">Lợi nhuận YTD</th><th class="num">Tỷ trọng</th></tr></thead><tbody>${ytdSaleRows || "<tr><td colspan='8' class='muted'>Chưa có dữ liệu.</td></tr>"}</tbody></table>
+      </div>
+      ${v22List ? `<p class="muted" style="font-size:12px"><strong>Mục lục 18 bảng tham chiếu v22:</strong> ${v22List}</p>` : ""}`,
       { summaryText: r.summary || job.summary, csvFile: r.csv_file }
     );
     return;
@@ -3069,6 +3357,102 @@ function showView(name, subOrSlug) {
   }
   document.body.classList.remove("sidebar-open");
   window.scrollTo({ top: 0, behavior: "auto" });
+
+  if (nextSubKey === "quantri/thuvien" && !state.libraryLoaded && isConnectedMode()) {
+    loadLibrary(false);
+  }
+}
+
+async function loadLibrary(force) {
+  const q = (document.getElementById("in-lib-search")?.value || "").trim();
+  const catSel = document.getElementById("in-lib-cat");
+  const category = catSel?.value || "ALL";
+  const stEl = document.getElementById("lib-docs-status");
+  const bodyEl = document.getElementById("lib-docs-body");
+  if (!bodyEl) return;
+
+  if (!isConnectedMode()) {
+    if (stEl) stEl.textContent = "Chưa kết nối Local Bridge Server.";
+    return;
+  }
+  if (stEl) stEl.textContent = "Đang quét danh mục SOP, Quy chế & Biểu mẫu PKD...";
+  try {
+    const params = new URLSearchParams({ q, category });
+    const res = await apiFetch(`/api/library/list?${params.toString()}`);
+    state.libraryLoaded = true;
+    state.libraryDocs = res.docs || [];
+
+    if (catSel && (catSel.options.length <= 1 || force)) {
+      const prevVal = catSel.value;
+      const opts = ['<option value="ALL">Tất cả nhóm tài liệu</option>']
+        .concat((res.categories || []).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`))
+        .join("");
+      catSel.innerHTML = opts;
+      if ([...catSel.options].some((o) => o.value === prevVal)) catSel.value = prevVal;
+    }
+
+    if (stEl) {
+      stEl.textContent = `Hiển thị ${res.total || 0} / ${res.all_total || 0} tài liệu nội bộ PKD.`;
+    }
+    if (!state.libraryDocs.length) {
+      bodyEl.innerHTML = `<tr><td colspan="6" class="muted">Không tìm thấy tài liệu phù hợp bộ lọc.</td></tr>`;
+      return;
+    }
+    bodyEl.innerHTML = state.libraryDocs
+      .map((d) => {
+        const dlUrl = apiUrl(withTokenQuery(`/api/library/download/${encodeURIComponent(d.doc_id)}`));
+        const previewBtn = d.previewable
+          ? `<button class="btn btn-primary btn-sm" type="button" onclick="openLibraryDoc('${esc(d.doc_id)}')">Xem nhanh</button>`
+          : `<span class="muted" style="font-size:12px">Tải file</span>`;
+        return `
+        <tr>
+          <td><strong>${esc(d.name)}</strong><br/><span class="muted" style="font-size:11px">${esc(d.location)}</span></td>
+          <td><span class="badge badge-dry">${esc(d.category)}</span></td>
+          <td><code>${esc(d.ext)}</code></td>
+          <td class="num">${d.size_kb} KB</td>
+          <td>${esc(d.modified)}</td>
+          <td style="text-align:right;white-space:nowrap">
+            ${previewBtn}
+            <a class="btn btn-ghost btn-sm" href="${dlUrl}" download>Tải về</a>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  } catch (err) {
+    if (stEl) stEl.innerHTML = `<span class="red-text">Lỗi tải thư viện: ${esc(err.message)}</span>`;
+  }
+}
+
+async function openLibraryDoc(docId) {
+  const titleEl = document.getElementById("modal-doc-title");
+  const metaEl = document.getElementById("modal-doc-meta");
+  const bodyEl = document.getElementById("modal-doc-body");
+  const dlBtn = document.getElementById("btn-doc-download");
+  if (!bodyEl) return;
+
+  titleEl.textContent = "Đang mở tài liệu...";
+  metaEl.textContent = "";
+  bodyEl.innerHTML = `<p class="muted">Đang trích xuất nội dung file từ máy chủ nội bộ...</p>`;
+  dlBtn?.classList.add("hidden");
+  openModal("modal-doc-view");
+
+  try {
+    const res = await apiFetch(`/api/library/read/${encodeURIComponent(docId)}`);
+    const doc = res.doc || {};
+    titleEl.textContent = doc.name || "Tài liệu PKD";
+    metaEl.textContent = `${doc.category || ""} · ${doc.ext || ""} · ${doc.size_kb || 0} KB · Cập nhật ${doc.modified || ""}`;
+    if (dlBtn) {
+      dlBtn.href = apiUrl(withTokenQuery(`/api/library/download/${encodeURIComponent(docId)}`));
+      dlBtn.classList.remove("hidden");
+    }
+    if (res.mode === "markdown") {
+      bodyEl.innerHTML = `<div class="report-scroll" style="background:#ffffff;border:1px solid #e2e8f0;border-radius:8px;padding:14px">${renderMarkdown(res.content || "")}</div>`;
+    } else {
+      bodyEl.innerHTML = `<pre style="white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:13px;line-height:1.55;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:0">${esc(res.content || "(Trống)")}</pre>`;
+    }
+  } catch (err) {
+    bodyEl.innerHTML = `<p class="red-text">Không đọc được tài liệu: ${esc(err.message)}</p>`;
+  }
 }
 
 document.getElementById("sidebar")?.addEventListener("click", (ev) => {
