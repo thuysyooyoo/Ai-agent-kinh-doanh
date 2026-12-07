@@ -1362,9 +1362,15 @@ async function runReadAction(actionId) {
     showResultPanel("Đang xếp hạng Sale chốt từ L0...", "Đang tính tỷ lệ L0 -> L1 và tốc độ chuyển đổi từng Sale trên CMS...", "<p>Vui lòng đợi vài giây...</p>");
   } else if (actionId === "marketing-p3") {
     payload = {
-      month: Number(document.getElementById("in-mk-p3-month").value || 10),
+      month: Number(document.getElementById("in-mk-p3-month").value || 11),
+      year: Number(document.getElementById("in-mk-p3-year").value || 2026),
+      force_refresh: Boolean(document.getElementById("in-mk-p3-refresh")?.checked),
     };
-    showResultPanel("Đang đọc Bảng đánh giá P3 Marketing...", "Đang đọc file OneDrive của Hằng, Linh, Hương...", "<p>Đang tổng hợp điểm khởi điểm 100đ, điểm trừ, điểm cộng và xếp loại...</p>");
+    showResultPanel(
+      "Đang trích xuất CMS & Tính điểm P3 Marketing...",
+      "Đang tải Doanh số Cty, Doanh số MKT, KH mới, Giữ chân KH, L0->L1 & View TB Facebook/YouTube/TikTok...",
+      "<p>Vui lòng đợi 5-10 giây...</p>"
+    );
   }
 
   try {
@@ -1874,16 +1880,22 @@ function renderDirectActionResult(actionId, r, job) {
   // CHẶNG 3 RENDERERS (Marketing & Phễu Lead)
   if (actionId === "marketing-channels") {
     const ml = r.meta_live || {};
-    const fbLiveVal = ml.ok ? `${fmtNum(ml.followers)} followers` : "Lỗi / Chưa kết nối";
+    const yl = r.yt_live || {};
+    const tl = r.tt_live || {};
+    const fbLiveVal = ml.ok
+      ? `${fmtNum(ml.followers)} followers`
+      : "Lỗi / Chưa kết nối";
     const fbLiveSub = ml.ok
-      ? `${esc(ml.page_name || "Eureka")} · ${fmtNum(ml.page_views)} views · ${fmtNum(ml.engagements)} tương tác`
+      ? `${ml.avg_views !== null && ml.avg_views !== undefined ? `View TB: ${fmtNum(ml.avg_views)}/bài (${ml.posts_count} bài) · ` : ""}${fmtNum(ml.engagements)} tương tác`
       : esc(ml.error || "Kiểm tra META_ACCESS_TOKEN");
+    const ytVal = yl.avg_views !== null && yl.avg_views !== undefined ? `${fmtNum(yl.avg_views)} view/clip` : "Chưa có";
+    const ttVal = tl.avg_views !== null && tl.avg_views !== undefined ? `${fmtNum(tl.avg_views)} view/clip` : (tl.ads_api_live ? "Ads API Live" : "Chưa có");
     const kpis = `
       <div class="kpi-row">
-        <div class="kpi-box"><div class="kpi-lbl">Facebook Fanpage (Meta API Live)</div><div class="kpi-val">${fbLiveVal}</div><div class="muted">${fbLiveSub}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Tổng Contact L0 CMS (T${esc(r.month)}/${esc(r.year)})</div><div class="kpi-val">${fmtNum(r.total_l0 || 0)}</div><div class="muted">${esc(r.from_date)} - ${esc(r.to_date)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Đã chuyển L1 (Trong tháng)</div><div class="kpi-val green-text">${fmtNum(r.total_l1 || 0)} (${r.overall_conv_pct || 0}%)</div><div class="muted">Đã lên đơn L2: ${fmtNum(r.total_l2 || 0)}</div></div>
-        <div class="kpi-box"><div class="kpi-lbl">Zalo Marketing (CMS)</div><div class="kpi-val">${fmtNum(r.zalo_cms_total || 0)}</div><div class="muted">Bản ghi trên module /ZaloMarketing</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Facebook (Meta Graph API Live)</div><div class="kpi-val">${fbLiveVal}</div><div class="muted">${fbLiveSub}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">YouTube (${esc(yl.source_label || "Live")})</div><div class="kpi-val">${ytVal}</div><div class="muted">${yl.video_count ? `${yl.video_count} clip · Tổng ${fmtNum(yl.total_views)} view` : esc(yl.api_note || "Kênh YouTube Eureka")}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">TikTok (${esc(tl.source_label || "TikTok")})</div><div class="kpi-val">${ttVal}</div><div class="muted">${tl.video_count ? `${tl.video_count} clip · Tổng ${fmtNum(tl.total_views)} view` : ""}${tl.ads_api_live ? ` · Ads API: Live` : ""}</div></div>
+        <div class="kpi-box"><div class="kpi-lbl">Phễu CMS (T${esc(r.month)}/${esc(r.year)}) &amp; Zalo</div><div class="kpi-val green-text">${fmtNum(r.total_l1 || 0)} / ${fmtNum(r.total_l0 || 0)} L0 (${r.overall_conv_pct || 0}%)</div><div class="muted">Zalo CMS: ${fmtNum(r.zalo_cms_total || 0)} · L2: ${fmtNum(r.total_l2 || 0)}</div></div>
       </div>`;
 
     const chRows = (r.channels || [])
@@ -2035,32 +2047,91 @@ function renderDirectActionResult(actionId, r, job) {
 
   if (actionId === "marketing-p3") {
     const staff = r.staff_summary || [];
-    const kpiCards = [
-      `<div class="kpi-box"><div class="kpi-lbl">Kỳ đánh giá P3 Marketing</div><div class="kpi-val">Tháng ${esc(r.month)} / 2026</div><div class="muted">Nguồn: OneDrive Phòng MKT</div></div>`,
-      ...staff.map(
-        (s) => `
-      <div class="kpi-box">
-        <div class="kpi-lbl">${esc(s.name)} (${esc(s.role)})</div>
-        <div class="kpi-val ${s.is_scored ? (s.final_score >= 90 ? "green-text" : s.final_score >= 80 ? "" : "amber-text") : "muted"}">${s.final_score} điểm</div>
-        <div class="muted">${esc(s.grade)} · KPI ${s.kpi_pct}%</div>
-      </div>`
-      ),
-    ].join("");
+    const biz = r.cms_biz || {};
+    const fb = r.fb_live || {};
+    const yt = r.yt_live || {};
+    const tt = r.tt_live || {};
+    const kpiHtml = `
+      <div class="kpi-row">
+        <div class="kpi-box">
+          <div class="kpi-lbl">Doanh số Cty / Marketing (T${esc(r.month)}/${esc(r.year)})</div>
+          <div class="kpi-val">${fmtNum(biz.company_revenue_vnd || 0)} đ</div>
+          <div class="muted">Từ MKT: <strong>${fmtNum(biz.mkt_revenue_vnd || 0)} đ</strong> (${fmtNum(biz.mkt_orders || 0)}/${fmtNum(biz.company_orders || 0)} đơn)</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">KH mới (Cty / MKT) &amp; Doanh số KH mới</div>
+          <div class="kpi-val">${fmtNum(biz.mkt_new_cust_first_order || 0)} KH MKT · ${fmtNum(biz.company_new_cust_db || 0)} Cty</div>
+          <div class="muted">DS mới MKT: <strong>${fmtNum(biz.mkt_new_cust_rev_vnd || 0)} đ</strong> · Cty: ${fmtNum(biz.company_new_cust_rev_vnd || 0)} đ</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">Phễu L0 -&gt; L1 &amp; Tỷ lệ giữ chân KH</div>
+          <div class="kpi-val">${fmtNum(biz.l1_count || 0)}/${fmtNum(biz.l0_count || 0)} L0 (${biz.l0_l1_pct || 0}%)</div>
+          <div class="muted">Giữ chân MKT: <strong>${biz.mkt_retention_pct !== null && biz.mkt_retention_pct !== undefined ? `${biz.mkt_retention_pct}%` : "-"}</strong> · Cty: ${biz.company_retention_pct !== null && biz.company_retention_pct !== undefined ? `${biz.company_retention_pct}%` : "-"}</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-lbl">View TB 3 nền tảng (FB / YT / TikTok)</div>
+          <div class="kpi-val" style="font-size:15px">${fb.avg_views !== null && fb.avg_views !== undefined ? fmtNum(fb.avg_views) : "-"} / ${yt.avg_views !== null && yt.avg_views !== undefined ? fmtNum(yt.avg_views) : "-"} / ${tt.avg_views !== null && tt.avg_views !== undefined ? fmtNum(tt.avg_views) : "-"}</div>
+          <div class="muted">Chuẩn: FB &ge;700 · YT &ge;1.000 · TikTok &ge;2.000</div>
+        </div>
+      </div>`;
+
+    const metricRows = (r.live_metrics || [])
+      .map((m) => {
+        const cls =
+          m.status === "Đạt" || m.status === "Vượt >150%"
+            ? "badge-read"
+            : m.status === "Chưa đạt"
+            ? "badge-write"
+            : "badge-dry";
+        return `
+      <tr>
+        <td><strong>${esc(m.metric)}</strong></td>
+        <td><span class="muted">${esc(m.source)}</span></td>
+        <td class="num"><strong>${esc(m.actual_display)}</strong></td>
+        <td class="num">${esc(m.target_display)}</td>
+        <td><span class="badge ${cls}">${esc(m.status)}</span></td>
+        <td><span class="muted">${esc(m.note)}</span></td>
+      </tr>`;
+      })
+      .join("");
 
     const sumRows = staff
       .map(
         (s) => `
       <tr>
-        <td><strong>${esc(s.name)}</strong><br/><span class="muted">${esc(s.file_name)}</span></td>
-        <td>${esc(s.role)}</td>
+        <td><strong>${esc(s.name)}</strong><br/><span class="muted">${esc(s.role)}</span></td>
         <td><code>${esc(s.sheet_used)}</code></td>
-        <td class="num red-text">${s.total_deduct}</td>
-        <td class="num green-text">+${s.total_bonus}</td>
-        <td class="num"><strong>${s.final_score}</strong></td>
-        <td class="num">${s.kpi_pct}%</td>
-        <td><span class="badge ${!s.is_scored ? "" : s.final_score >= 90 ? "badge-read" : s.final_score >= 80 ? "badge-dry" : "badge-write"}">${esc(s.grade)}</span></td>
+        <td class="num red-text">${s.auto_deduct}</td>
+        <td class="num green-text">+${s.auto_bonus}</td>
+        <td class="num"><strong>${s.auto_score} điểm</strong></td>
+        <td><span class="badge ${s.auto_score >= 90 ? "badge-read" : s.auto_score >= 80 ? "badge-dry" : "badge-write"}">${esc(s.auto_grade)} (${s.auto_kpi_pct}% KPI)</span></td>
+        <td class="num">${s.is_excel_scored ? `<strong>${s.excel_score}</strong> (${esc(s.excel_grade)})` : `<span class="muted">Chưa chấm</span>`}</td>
       </tr>`
       )
+      .join("");
+
+    const detailBlocks = staff
+      .map((s) => {
+        const aRows = (s.auto_items || [])
+          .map((it) => {
+            const cls = it.pts < 0 ? "red-text" : it.pts > 0 ? "green-text" : "muted";
+            const bdg = it.pts < 0 ? "badge-write" : it.pts > 0 ? "badge-read" : "badge-dry";
+            return `
+          <tr>
+            <td>${esc(it.rule)}</td>
+            <td class="num">${esc(it.actual)}</td>
+            <td class="num">${esc(it.target)}</td>
+            <td class="num ${cls}"><strong>${it.pts > 0 ? `+${it.pts}` : it.pts}</strong></td>
+            <td><span class="badge ${bdg}">${esc(it.status)}</span></td>
+          </tr>`;
+          })
+          .join("");
+        return `
+          <h4>Bảng chấm tự động từ dữ liệu thật — ${esc(s.name)} (${s.auto_score} điểm · ${esc(s.auto_grade)})</h4>
+          <div class="table-wrap" style="margin-bottom:12px">
+            <table class="data-table"><thead><tr><th>Tiêu chí định lượng (CMS / Social)</th><th class="num">Thực tế</th><th class="num">Chuẩn / Target</th><th class="num">Điểm</th><th>Trạng thái</th></tr></thead><tbody>${aRows}</tbody></table>
+          </div>`;
+      })
       .join("");
 
     const matrixRows = (r.monthly_matrix || [])
@@ -2069,7 +2140,7 @@ function renderDirectActionResult(actionId, r, job) {
           .map((m) => {
             const md = row.months?.[String(m)];
             if (!md) return `<td class="num muted">-</td>`;
-            if (!md.is_scored) return `<td class="num muted" title="Chưa chấm tháng ${m}">(${md.score})</td>`;
+            if (!md.is_scored) return `<td class="num muted" title="Chưa chấm trên Excel">(${md.score})</td>`;
             const cls = md.score >= 90 ? "green-text" : md.score >= 80 ? "" : "red-text";
             return `<td class="num ${cls}"><strong>${md.score}</strong><br/><span class="muted">${esc(md.grade)}</span></td>`;
           })
@@ -2078,45 +2149,24 @@ function renderDirectActionResult(actionId, r, job) {
       })
       .join("");
 
-    const detailBlocks = staff
-      .map((s) => {
-        const items = s.items || [];
-        if (!items.length) {
-          return `<p class="muted" style="margin:6px 0"><strong>${esc(s.name)}:</strong> ${s.is_scored ? "Không có mục trừ/cộng phát sinh." : "Tháng này chưa chấm điểm trên file Excel."}</p>`;
-        }
-        const iRows = items
-          .map(
-            (it) => `
-          <tr>
-            <td>${it.stt}</td>
-            <td>${esc(it.group)}</td>
-            <td>${esc(it.criterion)}</td>
-            <td class="num">${it.sl}</td>
-            <td class="num ${it.pts < 0 ? "red-text" : "green-text"}"><strong>${it.pts > 0 ? `+${it.pts}` : it.pts}</strong></td>
-          </tr>`
-          )
-          .join("");
-        return `
-          <h4>Chi tiết tiêu chí trừ / cộng tháng ${esc(r.month)} — ${esc(s.name)} (${items.length} mục)</h4>
-          <div class="table-wrap" style="margin-bottom:12px">
-            <table class="data-table"><thead><tr><th>STT</th><th>Nhóm</th><th>Tiêu chí vi phạm / Điểm cộng</th><th class="num">SL</th><th class="num">Điểm</th></tr></thead><tbody>${iRows}</tbody></table>
-          </div>`;
-      })
-      .join("");
-
     showResultPanel(
       job.title,
       r.summary || job.summary,
-      `<div class="kpi-row">${kpiCards}</div>
-      <h4>Bảng tổng hợp P3 Marketing Tháng ${esc(r.month)}/2026</h4>
+      `${kpiHtml}
+      <h4>Chỉ số thực tế trích xuất từ CMS &amp; Mạng xã hội (Tháng ${esc(r.month)}/${esc(r.year)})</h4>
       <div class="table-wrap" style="margin-bottom:14px">
-        <table class="data-table"><thead><tr><th>Nhân sự</th><th>Vị trí</th><th>Sheet nguồn</th><th class="num">Tổng trừ</th><th class="num">Tổng cộng</th><th class="num">Điểm cuối</th><th class="num">% KPI</th><th>Xếp loại</th></tr></thead><tbody>${sumRows}</tbody></table>
+        <table class="data-table"><thead><tr><th>Chỉ số</th><th>Nguồn</th><th class="num">Thực tế</th><th class="num">Mục tiêu tháng</th><th>Đánh giá</th><th>Ghi chú chi tiết</th></tr></thead><tbody>${metricRows}</tbody></table>
       </div>
-      <h4>Xu hướng điểm P3 theo tháng (T6 - T12 / 2026 — số trong ngoặc là tháng chưa chấm)</h4>
+      <h4>Bảng điểm P3 Thực tế (Tự động chấm từ CMS + Social) vs Excel chấm tay</h4>
       <div class="table-wrap" style="margin-bottom:14px">
+        <table class="data-table"><thead><tr><th>Nhân sự</th><th>Sheet P3</th><th class="num">Trừ tự động</th><th class="num">Cộng tự động</th><th class="num">Điểm P3 Tự động</th><th>Xếp loại Tự động</th><th class="num">Excel chấm tay</th></tr></thead><tbody>${sumRows}</tbody></table>
+      </div>
+      <p class="muted" style="margin:-4px 0 12px">Lưu ý: Các tiêu chí định tính (đi muộn, vắng họp, thái độ, nộp kịch bản/deadline file) không có trên CMS nên điểm tự động chỉ tính trên phần chỉ số thực tế CMS &amp; Social từ mốc 100 điểm.</p>
+      ${detailBlocks}
+      <h4>Xu hướng điểm Excel theo tháng (T6 - T12 / 2026 — số trong ngoặc là tháng chưa chấm tay trên Excel)</h4>
+      <div class="table-wrap">
         <table class="data-table"><thead><tr><th>Nhân sự</th><th class="num">T6</th><th class="num">T7</th><th class="num">T8</th><th class="num">T9</th><th class="num">T10</th><th class="num">T11</th><th class="num">T12</th></tr></thead><tbody>${matrixRows}</tbody></table>
-      </div>
-      ${detailBlocks}`,
+      </div>`,
       { summaryText: r.summary || job.summary, csvFile: r.csv_file }
     );
     return;
@@ -2146,8 +2196,6 @@ async function runWriteDryRun(actionId) {
   if (actionId === "sync-onedrive-done") {
     payload.lookback_months = Number(document.getElementById("in-done-months").value || 2);
     payload.send_telegram = document.getElementById("in-done-tg").checked;
-  } else if (actionId === "clean-status9-eta") {
-    payload.send_telegram = document.getElementById("in-tt9-tg").checked;
   } else if (actionId === "upgrade-vip-plus1") {
     payload.csv_file = document.getElementById("in-vip-csv").value;
     payload.target_month = document.getElementById("in-vip-month").value.trim();

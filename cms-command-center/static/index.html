@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Eureka Command Center — Điều hành CMS &amp; Automation</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261207h" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261207i" />
 </head>
 <body>
   <!-- LOGIN OVERLAY (Dùng chung tài khoản Supabase của Trang Ước tính giá) -->
@@ -462,28 +462,30 @@
             <div class="panel-head">
               <div>
                 <h2>KPI &amp; Đánh giá P3 Marketing</h2>
-                <p class="muted">Đọc trực tiếp bảng điểm P3 năm 2026 trên OneDrive của 3 nhân sự: <strong>Trần Minh Hằng</strong>, <strong>Trần Thị Khánh Linh</strong>, <strong>Đỗ Thiên Hương</strong>.</p>
+                <p class="muted">Tự động trích xuất chỉ số thực tế từ <strong>CMS</strong> (Doanh số công ty, Doanh số MKT, KH mới, DS KH mới, Tỷ lệ giữ chân, Phễu L0 -&gt; L1) &amp; <strong>View TB Facebook / YouTube / TikTok</strong> để tự tính điểm P3 thực tế cho <strong>Hằng, Linh, Hương</strong> (kèm đối chiếu file Excel chấm tay).</p>
               </div>
               <div class="row-gap">
                 <span class="badge badge-read">CHỈ ĐỌC</span>
-                <span class="engine-tag">Python OneDrive Excel</span>
+                <span class="engine-tag">Python CMS + Social + Excel</span>
               </div>
             </div>
-            <div class="card-inputs">
-              <label>Tháng chấm điểm P3 (năm 2026)
+            <div class="card-inputs three-col">
+              <label>Tháng chấm điểm P3
                 <select id="in-mk-p3-month">
-                  <option value="6">Tháng 6 / 2026</option>
-                  <option value="7">Tháng 7 / 2026</option>
-                  <option value="8">Tháng 8 / 2026</option>
-                  <option value="9">Tháng 9 / 2026</option>
-                  <option value="10" selected>Tháng 10 / 2026 (Mới nhất đã chấm đủ 3 bạn)</option>
-                  <option value="11">Tháng 11 / 2026</option>
-                  <option value="12">Tháng 12 / 2026</option>
+                  <option value="6">Tháng 6</option>
+                  <option value="7">Tháng 7</option>
+                  <option value="8">Tháng 8</option>
+                  <option value="9">Tháng 9</option>
+                  <option value="10">Tháng 10</option>
+                  <option value="11" selected>Tháng 11 (Tự động chấm từ CMS)</option>
+                  <option value="12">Tháng 12</option>
                 </select>
               </label>
+              <label>Năm <input type="number" id="in-mk-p3-year" value="2026" min="2024" max="2030" /></label>
+              <label class="checkbox-lbl"><input type="checkbox" id="in-mk-p3-refresh" /> Tải mới dữ liệu CMS (bỏ cache)</label>
             </div>
             <div class="row-gap" style="margin-top:10px">
-              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-p3')">Xem bảng điểm P3 (Hằng, Linh, Hương)</button>
+              <button class="btn btn-primary" type="button" onclick="runReadAction('marketing-p3')">Trích xuất CMS &amp; Tính điểm P3</button>
             </div>
           </div>
 
@@ -761,7 +763,7 @@
             </div>
 
             <div class="subhead red-text" style="margin-top: 20px;">Nhóm Có Ghi / Cập Nhật Lên CMS (Bắt buộc Dry-Run 2 bước)</div>
-            <div class="actions-grid two-card-grid">
+            <div class="actions-grid one-card-grid">
               <div class="action-card write-card">
                 <div class="card-top">
                   <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
@@ -774,19 +776,6 @@
                   <label class="checkbox-lbl"><input type="checkbox" id="in-done-tg" checked /> Gửi Telegram</label>
                 </div>
                 <button class="btn btn-danger-outline btn-block" onclick="runWriteDryRun('sync-onedrive-done')">1. Xem trước (Dry-Run)</button>
-              </div>
-
-              <div class="action-card write-card">
-                <div class="card-top">
-                  <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
-                  <span class="engine-tag">Python Kho</span>
-                </div>
-                <h3>Dọn TT 9 (Cửa khẩu nhập) quá ETA -&gt; 16</h3>
-                <p>Quét toàn bộ kiện ở trạng thái 9 có ETA trước hôm nay (loại trừ xe ghép nhiều tờ khai), tạo phiếu giao và chuyển sang 16.</p>
-                <div class="card-inputs">
-                  <label class="checkbox-lbl"><input type="checkbox" id="in-tt9-tg" /> Gửi thông báo Telegram sau khi chạy</label>
-                </div>
-                <button class="btn btn-danger-outline btn-block" onclick="runWriteDryRun('clean-status9-eta')">1. Xem trước (Dry-Run)</button>
               </div>
             </div>
           </div>
@@ -1102,6 +1091,6 @@
 
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207h"></script>
+  <script src="/static/app.js?v=20261207i"></script>
 </body>
 </html>
