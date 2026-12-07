@@ -30,6 +30,7 @@ from services import antigravity_service as agy_svc
 from services import cms_service as cms_svc
 from services import job_store
 from services import kinhdoanh_actions as kd_act
+from services import marketing_actions as mkt_act
 from services import python_actions as py_act
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -221,6 +222,18 @@ async def api_save_config(request: Request):
 async def api_nlm_login(request: Request):
     try:
         res = await asyncio.to_thread(kd_act.launch_nlm_login)
+        return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
+
+
+async def api_nlm_cookie(request: Request):
+    body = await _read_json(request)
+    cookie = str(body.get("cookie") or "").strip()
+    if not cookie:
+        return JSONResponse({"ok": False, "error": "Vui lòng dán chuỗi Cookie NotebookLM."}, status_code=400)
+    try:
+        res = await asyncio.to_thread(kd_act.save_nlm_cookie, cookie)
         return JSONResponse(res, status_code=200 if res.get("ok") else 400)
     except Exception as exc:
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
@@ -860,6 +873,69 @@ async def api_run_action(request: Request):
             updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
             return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=400)
 
+    # --- 15. READ (Chặng 3): Hiệu quả kênh Marketing (Meta API + CMS + Excel) ---
+    if action_id == "marketing-channels":
+        now_vn = datetime.now(VN_TZ)
+        month = max(1, min(12, int(body.get("month") or now_vn.month)))
+        year = max(2024, min(2030, int(body.get("year") or now_vn.year)))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Hiệu quả kênh Marketing (T{month:02d}/{year})",
+            mode="READ",
+            params={"month": month, "year": year},
+            worker_fn=lambda prog, m=month, y=year: mkt_act.run_marketing_channels(month=m, year=y, on_progress=prog),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 16. READ (Chặng 3): Phễu contact L0 -> L1 ---
+    if action_id == "marketing-funnel":
+        now_vn = datetime.now(VN_TZ)
+        from_date = str(body.get("from_date") or "").strip() or (now_vn - timedelta(days=90)).strftime("%d/%m/%Y")
+        to_date = str(body.get("to_date") or "").strip() or now_vn.strftime("%d/%m/%Y")
+        channel = str(body.get("channel") or "ALL").strip() or "ALL"
+        sale = str(body.get("sale") or "").strip()
+        force_refresh = bool(body.get("force_refresh", False))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Phễu contact L0 -> L1 ({from_date} - {to_date})",
+            mode="READ",
+            params={"from_date": from_date, "to_date": to_date, "channel": channel, "sale": sale, "force_refresh": force_refresh},
+            worker_fn=lambda prog, fd=from_date, td=to_date, ch=channel, sl=sale, fr=force_refresh: mkt_act.run_marketing_funnel(
+                from_date=fd, to_date=td, channel_filter=ch, sale_filter=sl, force_refresh=fr, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 17. READ (Chặng 3): Xếp hạng Sale chốt từ L0 ---
+    if action_id == "marketing-sale-ranking":
+        now_vn = datetime.now(VN_TZ)
+        from_date = str(body.get("from_date") or "").strip() or (now_vn - timedelta(days=90)).strftime("%d/%m/%Y")
+        to_date = str(body.get("to_date") or "").strip() or now_vn.strftime("%d/%m/%Y")
+        min_l0 = max(1, int(body.get("min_l0") or 1))
+        force_refresh = bool(body.get("force_refresh", False))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Xếp hạng Sale chốt từ L0 ({from_date} - {to_date})",
+            mode="READ",
+            params={"from_date": from_date, "to_date": to_date, "min_l0": min_l0, "force_refresh": force_refresh},
+            worker_fn=lambda prog, fd=from_date, td=to_date, ml=min_l0, fr=force_refresh: mkt_act.run_marketing_sale_ranking(
+                from_date=fd, to_date=td, min_l0=ml, force_refresh=fr, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 18. READ (Chặng 3): KPI & Đánh giá P3 Marketing (Hằng, Linh, Hương) ---
+    if action_id == "marketing-p3":
+        month = max(6, min(12, int(body.get("month") or 10)))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"KPI & Đánh giá P3 Marketing (T{month:02d}/2026)",
+            mode="READ",
+            params={"month": month},
+            worker_fn=lambda prog, m=month: mkt_act.run_marketing_p3(month=m, on_progress=prog),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
     return JSONResponse({"ok": False, "error": f"Không hỗ trợ action '{action_id}'."}, status_code=404)
 
 
@@ -1180,6 +1256,7 @@ routes = [
     Route("/api/config", api_save_config, methods=["POST"]),
     Route("/api/integrations/status", api_integrations_status, methods=["GET"]),
     Route("/api/integrations/nlm-login", api_nlm_login, methods=["POST"]),
+    Route("/api/integrations/nlm-cookie", api_nlm_cookie, methods=["POST"]),
     Route("/api/outlook/email-body", api_outlook_email_body, methods=["POST"]),
     Route("/api/outlook/open-email", api_outlook_open_email, methods=["POST"]),
     Route("/api/bridge-info", api_bridge_info, methods=["GET"]),

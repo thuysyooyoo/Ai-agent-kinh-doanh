@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import html
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import unicodedata
@@ -921,6 +923,21 @@ def get_outlook_email_body(entry_id: str) -> Dict[str, Any]:
                 attachments.append(str(getattr(att, "FileName", "") or ""))
         except Exception:
             pass
+        body_raw = str(getattr(item, "Body", "") or "")
+        if not body_raw.strip():
+            html_raw = str(getattr(item, "HTMLBody", "") or "")
+            if html_raw.strip():
+                txt = re.sub(r"(?is)<(style|script)\b[^>]*>.*?</\1>", "", html_raw)
+                txt = re.sub(r"(?i)<br\s*/?>", "\n", txt)
+                txt = re.sub(r"(?i)</(p|div|tr|li|h[1-6])>", "\n", txt)
+                txt = re.sub(r"<[^>]+>", " ", txt)
+                txt = html.unescape(txt).replace("\r\n", "\n").replace("\r", "\n")
+                txt = re.sub(r"[ \t]+", " ", txt)
+                txt = re.sub(r"\n{3,}", "\n\n", txt)
+                body_raw = txt.strip()
+        body_clean = _strip_emoji(body_raw)[:15000]
+        if not body_clean.strip():
+            body_clean = "(Email không có nội dung văn bản thuần — vui lòng bấm 'Mở trực tiếp trên Outlook Classic' để xem nguyên bản.)"
         return {
             "ok": True,
             "entry_id": eid,
@@ -932,7 +949,7 @@ def get_outlook_email_body(entry_id: str) -> Dict[str, Any]:
             "received_time": scanner._format_dt(rec_dt),
             "unread": bool(getattr(item, "UnRead", False)),
             "attachments": attachments,
-            "body": _strip_emoji(str(getattr(item, "Body", "") or ""))[:15000],
+            "body": body_clean,
         }
     finally:
         pythoncom.CoUninitialize()
@@ -1046,6 +1063,69 @@ def check_notebooklm_status(force: bool = False) -> Dict[str, Any]:
     return res
 
 
+def save_nlm_cookie(cookie_text: str) -> Dict[str, Any]:
+    """Import Google NotebookLM cookies via `nlm login --manual --file` without opening Chrome CDP."""
+    raw = (cookie_text or "").strip()
+    if not raw:
+        return {"ok": False, "error": "Chuỗi Cookie NotebookLM đang trống."}
+    if not NLM_EXE.exists():
+        return {"ok": False, "error": f"Không tìm thấy CLI {NLM_EXE}"}
+
+    tmp_path = ""
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".txt",
+            encoding="utf-8",
+            delete=False,
+        ) as f:
+            f.write(raw)
+            tmp_path = f.name
+
+        env = dict(os.environ)
+        env["PYTHONIOENCODING"] = "utf-8"
+        proc = subprocess.run(
+            [str(NLM_EXE), "login", "--manual", "--file", tmp_path],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=35,
+            env=env,
+        )
+        raw_out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        cleaned = re.sub(r"\x1b\[[0-9;]*m", "", raw_out)
+        cleaned = _strip_emoji(re.sub(r"[\u2713\u2717\u2022\u2500\u2502\u250c\u2510\u2514\u2518]", "", cleaned)).strip()
+
+        with _NLM_CACHE_LOCK:
+            _NLM_STATUS_CACHE["ts"] = 0.0
+            _NLM_STATUS_CACHE["data"] = None
+
+        if proc.returncode == 0:
+            st = check_notebooklm_status(force=True)
+            return {
+                "ok": True,
+                "message": "Đã lưu & xác thực cookie NotebookLM thành công!",
+                "output": cleaned[:500],
+                "status": st,
+            }
+        return {
+            "ok": False,
+            "error": cleaned[:500] or "Cookie NotebookLM không hợp lệ hoặc đã hết hạn.",
+        }
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "Quá thời gian xác thực cookie NotebookLM (timeout 35s)."}
+    except Exception as exc:
+        return {"ok": False, "error": f"Lỗi khi lưu cookie NotebookLM: {exc}"}
+    finally:
+        if tmp_path:
+            try:
+                Path(tmp_path).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+
 def launch_nlm_login() -> Dict[str, Any]:
     """Clear cache and launch `nlm login` interactive Google sign-in browser window on host PC."""
     if not NLM_EXE.exists():
@@ -1057,7 +1137,7 @@ def launch_nlm_login() -> Dict[str, Any]:
     subprocess.Popen([str(NLM_EXE), "login"], creationflags=creationflags)
     return {
         "ok": True,
-        "message": "Đã bật cửa sổ đăng nhập Google NotebookLM trên máy công ty. Sau khi đăng nhập xong thuyn.bic@gmail.com, bấm 'Kiểm tra NLM' để cập nhật trạng thái.",
+        "message": "Đã bật cửa sổ đăng nhập Google NotebookLM trên máy công ty. Nếu Chrome không tự bật, hãy dùng mục 'Cập nhật Cookie NotebookLM' ngay trên web.",
     }
 
 
