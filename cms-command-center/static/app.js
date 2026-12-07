@@ -45,7 +45,8 @@ function withTokenQuery(path) {
 
 const state = {
   automations: { sidecars: [], windows_tasks: [] },
-  activeTab: "all",
+  activeView: "home",
+  reportsAll: [],
   lastResultSummary: "",
   lastCsvFile: "",
   lastModalMarkdown: "",
@@ -64,6 +65,74 @@ const state = {
   c360Data: null,
   c360Metric: "volume_m3",
 };
+
+const VIEWS = ["home", "quantri", "marketing", "kinhdoanh", "branding", "hethong"];
+const VIEW_TITLES = {
+  home: "Tổng quan",
+  quantri: "Quản trị PKD",
+  marketing: "Marketing & Phễu Lead",
+  kinhdoanh: "Kinh doanh",
+  branding: "Branding",
+  hethong: "Hệ thống",
+};
+const SIDECAR_SECTION = {
+  "eureka-cms-kho-hang-tuan": "kinhdoanh",
+  "weekly-outlook-leads-scan": "kinhdoanh",
+  "daily-notes-reminder": "branding",
+  "idea-n": "branding",
+  "idea-tk": "branding",
+  keyword: "branding",
+  "lp-k-hoch-ni-dung-tun": "branding",
+  vbpl: "branding",
+  "content-viral": "branding",
+  "sn-xut-ni-dung-v-thm-nh-ni-dung": "branding",
+  "write-branding": "branding",
+  "phn-phi-lp-lch": "branding",
+  "ng-b": "branding",
+  "review-project": "branding",
+  cleanup: "hethong",
+  "writefb-e": "hethong",
+};
+const BRANDING_SUBGROUP = {
+  "Nghiên cứu & lập lịch": ["lp-k-hoch-ni-dung-tun", "keyword", "vbpl", "idea-tk"],
+  "Sản xuất & phân phối": [
+    "content-viral",
+    "sn-xut-ni-dung-v-thm-nh-ni-dung",
+    "write-branding",
+    "phn-phi-lp-lch",
+    "ng-b",
+  ],
+  "Nhắc việc & review": ["daily-notes-reminder", "idea-n", "review-project"],
+};
+const WINTASK_SECTION = {
+  Eureka_Export_Weekly_Radar: "kinhdoanh",
+  Eureka_Marketing_Daily_9AM_Zalo: "marketing",
+  WeChat_OneDrive_Zalo_5PM: "marketing",
+  Eureka_Facebook_Groups_Daily_Zalo: "branding",
+  Eureka_Facebook_Personal_Engagement_Daily: "branding",
+  Eureka_Daily_Notes_Reminder_Zalo: "branding",
+  Eureka_Daily_Task_Index_Update_9AM: "hethong",
+};
+const REPORT_SECTION = {
+  cms_business: "kinhdoanh",
+  branding_content: "branding",
+  ops_reminders: "hethong",
+};
+const SECTION_LABELS = {
+  home: "Tổng quan",
+  quantri: "Quản trị PKD",
+  marketing: "Marketing & Phễu Lead",
+  kinhdoanh: "Kinh doanh",
+  branding: "Branding",
+  hethong: "Hệ thống",
+};
+
+function stripEmoji(s) {
+  return String(s ?? "")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{25A0}-\u{25FF}\u{2300}-\u{23FF}\u{21A9}-\u{21FF}\u{FE0F}\u{200D}]/gu, "")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
 
 function esc(str) {
   return String(str ?? "")
@@ -111,7 +180,7 @@ function formatInlineMd(rawText) {
   });
   // Markdown links
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  s = s.replace(/\[([^\]]+)\]\((file:\/\/\/[^\s)]+)\)/g, '<span class="md-file-pill" title="$2">📄 $1</span>');
+  s = s.replace(/\[([^\]]+)\]\((file:\/\/\/[^\s)]+)\)/g, '<span class="md-file-pill" title="$2">$1</span>');
   // Bold & Italic
   s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
@@ -153,7 +222,7 @@ function renderMarkdown(md) {
   if (!md || !md.trim()) {
     return "<p class='muted'>Chưa có nội dung báo cáo.</p>";
   }
-  const lines = String(md).replace(/\r\n/g, "\n").split("\n");
+  const lines = stripEmoji(md).replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let i = 0;
 
@@ -321,6 +390,10 @@ async function loadHealth() {
     setPill("pill-agy", "ok", `Antigravity: <strong>Local Only</strong>`);
     setPill("pill-sse", "warn", `Realtime: <strong>Netlify Preview</strong>`);
     setPill("pill-alerts", "warn", `Đang chạy: <strong>0</strong> · Cảnh báo: <strong>${data.stats.alerts_count}</strong>`);
+    const kRun = document.getElementById("kpi-running");
+    const kAlt = document.getElementById("kpi-alerts");
+    if (kRun) kRun.textContent = "0";
+    if (kAlt) kAlt.textContent = String(data.stats.alerts_count || 0);
     return;
   }
   try {
@@ -340,6 +413,10 @@ async function loadHealth() {
       alertType,
       `Đang chạy: <strong>${st.running_jobs || 0}</strong> · Cảnh báo: <strong>${st.alerts_count || 0}</strong>`
     );
+    const kRun = document.getElementById("kpi-running");
+    const kAlt = document.getElementById("kpi-alerts");
+    if (kRun) kRun.textContent = String(st.running_jobs || 0);
+    if (kAlt) kAlt.textContent = String(st.alerts_count || 0);
 
     const lockEl = document.getElementById("write-lock-badge");
     if (data.active_write_job) lockEl.classList.remove("hidden");
@@ -599,7 +676,7 @@ function renderCustomer12mChart(metric = "volume_m3") {
   return `
     <div class="chart-card">
       <div class="chart-head">
-        <h4>📊 Biến động lượng hàng 12 tháng gần nhất (${cfg.title}) · Tổng: ${fmtNum(total12Orders)} đơn · ${fmtNum(Math.round(total12Kg))} kg · ${total12M3.toFixed(2)} m³</h4>
+        <h4>Biến động lượng hàng 12 tháng gần nhất (${cfg.title}) · Tổng: ${fmtNum(total12Orders)} đơn · ${fmtNum(Math.round(total12Kg))} kg · ${total12M3.toFixed(2)} m³</h4>
         <div class="tabs">
           <button class="tab ${metric === "volume_m3" ? "active" : ""}" onclick="updateC360ChartMetric('volume_m3')">Thể tích (m³)</button>
           <button class="tab ${metric === "weight_kg" ? "active" : ""}" onclick="updateC360ChartMetric('weight_kg')">Cân nặng (kg)</button>
@@ -627,7 +704,7 @@ async function runReadAction(actionId) {
       renderDirectActionResult("customer-360", demo, { title: "Tra cứu 360° KH (Bản mẫu Netlify Preview)", summary: demo.pause_warning.message });
       return;
     }
-    toast("Đang ở chế độ Preview tĩnh. Bấm '🔗 Cấu hình Bridge' để nối về máy tính chạy CMS & Antigravity thật.", "err");
+    toast("Đang ở chế độ Preview tĩnh. Bấm 'Cấu hình Bridge' để nối về máy tính chạy CMS & Antigravity thật.", "err");
     return;
   }
 
@@ -793,7 +870,7 @@ function renderDirectActionResult(actionId, r, job) {
     showResultPanel(
       job.title,
       `Đã lưu vào ${r.file_path}`,
-      `<div class="alert-banner alert-ok">✅ Đã lưu câu chuyện "<strong>${esc(r.title)}</strong>" vào mục <code>Ngày ${esc(r.date)}</code> trong <code>daily_notes.md</code>.</div>`
+      `<div class="alert-banner alert-ok">Đã lưu câu chuyện "<strong>${esc(r.title)}</strong>" vào mục <code>Ngày ${esc(r.date)}</code> trong <code>daily_notes.md</code>.</div>`
     );
     return;
   }
@@ -803,9 +880,9 @@ function renderDirectActionResult(actionId, r, job) {
     const vr = r.vip_revenue || {};
     const pw = r.pause_warning || {};
     const pwCls = pw.level === "danger" ? "alert-danger" : pw.level === "warning" ? "alert-warning" : "alert-ok";
-    const pwIcon = pw.level === "danger" ? "🚨" : pw.level === "warning" ? "⚠️" : "✅";
+    const pwText = pw.level === "danger" ? "Nguy cơ cao:" : pw.level === "warning" ? "Cần chú ý:" : "Ổn định:";
     const kpis = `
-      <div class="alert-banner ${pwCls}">${pwIcon} ${esc(pw.message || "")}</div>
+      <div class="alert-banner ${pwCls}"><strong>${pwText}</strong> ${esc(stripEmoji(pw.message || ""))}</div>
       <div class="kpi-row">
         <div class="kpi-box">
           <div class="kpi-lbl">Hạng VIP thực tế (${vr.year || ""})</div>
@@ -927,110 +1004,162 @@ document.getElementById("btn-confirm-execute").addEventListener("click", async (
 });
 
 /* ---------------- AUTOMATION CONTROL TOWER ---------------- */
+function renderSidecarCardHtml(s) {
+  const stBadge =
+    s.ui_state === "running"
+      ? `<span class="badge badge-running">Đang chạy</span>`
+      : s.ui_state === "ok"
+      ? `<span class="badge badge-read">Hoàn thành</span>`
+      : s.ui_state === "warning"
+      ? `<span class="badge badge-dry">Cảnh báo</span>`
+      : `<span class="badge">Chờ lịch</span>`;
+  return `
+    <div class="auto-card state-${esc(s.ui_state)}">
+      <div class="auto-card-head">
+        <div>
+          <div class="auto-title">${esc(stripEmoji(s.display_name))}</div>
+          <div class="muted">${esc(stripEmoji(s.group_label))} · <code>${esc(s.id)}</code></div>
+        </div>
+        ${stBadge}
+      </div>
+      <div class="auto-meta">
+        <span>Lịch: ${esc(s.cron_human || s.cron_raw || "Chưa rõ lịch")}</span>
+        <span>Chạy cuối: <strong>${esc(s.latest_time_vn || "Chưa có dữ liệu")}</strong></span>
+      </div>
+      <div class="auto-preview">${esc(stripEmoji(s.latest_preview || s.description || "Chưa có log kết quả trong DB."))}</div>
+      <div class="auto-foot">
+        <button class="btn btn-ghost btn-sm" ${s.latest_cid ? "" : "disabled"} onclick="viewConversation('${esc(s.latest_cid)}')">Xem kết quả</button>
+        <button class="btn btn-primary btn-sm" onclick="runSidecarNow('${esc(s.id)}')">Chạy ngay</button>
+      </div>
+    </div>`;
+}
+
+function renderWinTasksTableHtml(tasks) {
+  if (!tasks.length) return "";
+  const rows = tasks
+    .map((w) => {
+      const badge =
+        w.ui_state === "ok"
+          ? `<span class="badge badge-read">OK (0)</span>`
+          : w.ui_state === "running"
+          ? `<span class="badge badge-running">Đang chạy</span>`
+          : `<span class="badge badge-write">Lỗi (${esc(w.last_result)})</span>`;
+      return `
+      <tr>
+        <td>${badge}</td>
+        <td><strong>${esc(stripEmoji(w.short_name))}</strong><div class="muted">${esc(stripEmoji(w.comment))}</div></td>
+        <td>${esc(w.schedule)}</td>
+        <td>${esc(w.last_run)}</td>
+        <td>${esc(w.next_run)}</td>
+        <td><code>${esc(w.last_result)}</code></td>
+        <td><button class="btn btn-ghost btn-sm" onclick="runWinTask('${esc(w.task_name)}')">Chạy ngay</button></td>
+      </tr>`;
+    })
+    .join("");
+  return `
+    <h3 class="subgroup-title">Windows Scheduled Tasks (${tasks.length})</h3>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Trạng thái</th>
+            <th>Tên Task</th>
+            <th>Lịch chạy</th>
+            <th>Lần chạy cuối</th>
+            <th>Lần chạy kế tiếp</th>
+            <th>Mã kết quả</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
 async function loadAutomations() {
   if (!isConnectedMode() && state.previewData) {
     state.automations = state.previewData.automations;
-    const scs = state.automations.sidecars || [];
-    document.getElementById("cnt-all").textContent = scs.length;
-    document.getElementById("cnt-cms").textContent = scs.filter((s) => s.group === "cms_business").length;
-    document.getElementById("cnt-brand").textContent = scs.filter((s) => s.group === "branding_content").length;
-    document.getElementById("cnt-ops").textContent = scs.filter((s) => s.group === "ops_reminders").length;
-    document.getElementById("cnt-win").textContent = (state.automations.windows_tasks || []).length;
     renderAutomations();
     return;
   }
   try {
     const data = await apiFetch("/api/automations");
     state.automations = data;
-    const scs = data.sidecars || [];
-    document.getElementById("cnt-all").textContent = scs.length;
-    document.getElementById("cnt-cms").textContent = scs.filter((s) => s.group === "cms_business").length;
-    document.getElementById("cnt-brand").textContent = scs.filter((s) => s.group === "branding_content").length;
-    document.getElementById("cnt-ops").textContent = scs.filter((s) => s.group === "ops_reminders").length;
-    document.getElementById("cnt-win").textContent = (data.windows_tasks || []).length;
     renderAutomations();
   } catch (err) {
     toast("Lỗi tải Automation: " + err.message, "err");
   }
 }
 
-document.getElementById("auto-tabs").addEventListener("click", (ev) => {
-  const btn = ev.target.closest(".tab");
-  if (!btn) return;
-  document.querySelectorAll("#auto-tabs .tab").forEach((t) => t.classList.remove("active"));
-  btn.classList.add("active");
-  state.activeTab = btn.dataset.group;
-  renderAutomations();
-});
-
 function renderAutomations() {
-  const scWrap = document.getElementById("sidecars-container");
-  const winWrap = document.getElementById("wintasks-container");
+  const sidecars = state.automations.sidecars || [];
+  const winTasks = state.automations.windows_tasks || [];
+  const sections = ["kinhdoanh", "branding", "marketing", "hethong"];
 
-  if (state.activeTab === "wintasks") {
-    scWrap.classList.add("hidden");
-    winWrap.classList.remove("hidden");
-    const rows = (state.automations.windows_tasks || [])
-      .map((w) => {
-        const badge =
-          w.ui_state === "ok"
-            ? `<span class="badge badge-read">OK (0)</span>`
-            : w.ui_state === "running"
-            ? `<span class="badge badge-running">Đang chạy</span>`
-            : `<span class="badge badge-write">Lỗi (${esc(w.last_result)})</span>`;
-        return `
-        <tr>
-          <td>${badge}</td>
-          <td><strong>${esc(w.short_name)}</strong><div class="muted">${esc(w.comment)}</div></td>
-          <td>${esc(w.schedule)}</td>
-          <td>${esc(w.last_run)}</td>
-          <td>${esc(w.next_run)}</td>
-          <td><code>${esc(w.last_result)}</code></td>
-          <td><button class="btn btn-ghost btn-sm" onclick="runWinTask('${esc(w.task_name)}')">▶ Chạy ngay</button></td>
-        </tr>`;
-      })
-      .join("");
-    document.getElementById("wintasks-tbody").innerHTML = rows || "<tr><td colspan='7'>Không có Windows Task nào.</td></tr>";
-    return;
+  for (const sec of sections) {
+    const host = document.getElementById(`auto-${sec}`);
+    if (!host) continue;
+    const secSc = sidecars.filter((s) => (SIDECAR_SECTION[s.id] || "hethong") === sec);
+    const secWin = winTasks.filter((w) => (WINTASK_SECTION[w.short_name] || "hethong") === sec);
+
+    let html = "";
+    if (sec === "branding") {
+      const used = new Set();
+      for (const [subName, ids] of Object.entries(BRANDING_SUBGROUP)) {
+        const subItems = secSc.filter((s) => ids.includes(s.id));
+        subItems.forEach((s) => used.add(s.id));
+        if (subItems.length) {
+          html += `<h3 class="subgroup-title">${esc(subName)} (${subItems.length})</h3>`;
+          html += `<div class="auto-grid">${subItems.map(renderSidecarCardHtml).join("")}</div>`;
+        }
+      }
+      const leftover = secSc.filter((s) => !used.has(s.id));
+      if (leftover.length) {
+        html += `<h3 class="subgroup-title">Khác (${leftover.length})</h3>`;
+        html += `<div class="auto-grid">${leftover.map(renderSidecarCardHtml).join("")}</div>`;
+      }
+    } else if (secSc.length) {
+      html += `<div class="auto-grid">${secSc.map(renderSidecarCardHtml).join("")}</div>`;
+    }
+
+    html += renderWinTasksTableHtml(secWin);
+    host.innerHTML = html || `<p class="muted">Không có automation nào trong phân khu này.</p>`;
   }
 
-  winWrap.classList.add("hidden");
-  scWrap.classList.remove("hidden");
+  // Update sidebar warning badges and home overview
+  const allSections = ["quantri", "marketing", "kinhdoanh", "branding", "hethong"];
+  const homeRows = [];
+  for (const sec of allSections) {
+    const secSc = sidecars.filter((s) => (SIDECAR_SECTION[s.id] || "hethong") === sec);
+    const secWin = winTasks.filter((w) => (WINTASK_SECTION[w.short_name] || "hethong") === sec);
+    const warnCount =
+      secSc.filter((s) => s.ui_state === "warning" || s.ui_state === "error").length +
+      secWin.filter((w) => w.ui_state !== "ok" && w.ui_state !== "running").length;
 
-  const list = (state.automations.sidecars || []).filter(
-    (s) => state.activeTab === "all" || s.group === state.activeTab
-  );
-  scWrap.innerHTML = list
-    .map((s) => {
-      const stBadge =
-        s.ui_state === "running"
-          ? `<span class="badge badge-running">🟡 Đang chạy</span>`
-          : s.ui_state === "ok"
-          ? `<span class="badge badge-read">🟢 Hoàn thành</span>`
-          : s.ui_state === "warning"
-          ? `<span class="badge badge-dry">⚠️ Cảnh báo</span>`
-          : `<span class="badge">⚪ Chờ lịch</span>`;
-      return `
-      <div class="auto-card state-${esc(s.ui_state)}">
-        <div class="auto-card-head">
-          <div>
-            <div class="auto-title">${esc(s.display_name)}</div>
-            <div class="muted">${esc(s.group_label)} · <code>${esc(s.id)}</code></div>
-          </div>
-          ${stBadge}
+    const badge = document.getElementById(`badge-${sec}`);
+    if (badge) {
+      badge.textContent = String(warnCount);
+      badge.classList.toggle("hidden", warnCount === 0);
+    }
+
+    const totalAuto = secSc.length + secWin.length;
+    homeRows.push(`
+      <div class="section-summary-card">
+        <div class="section-summary-head">
+          <strong>${esc(SECTION_LABELS[sec])}</strong>
+          ${warnCount > 0 ? `<span class="badge badge-write">${warnCount} cảnh báo</span>` : `<span class="badge badge-read">Ổn định</span>`}
         </div>
-        <div class="auto-meta">
-          <span>🕒 ${esc(s.cron_human || s.cron_raw || "Chưa rõ lịch")}</span>
-          <span>📌 Chạy cuối: <strong>${esc(s.latest_time_vn || "Chưa có dữ liệu")}</strong></span>
-        </div>
-        <div class="auto-preview">${esc(s.latest_preview || s.description || "Chưa có log kết quả trong DB.")}</div>
-        <div class="auto-foot">
-          <button class="btn btn-ghost btn-sm" ${s.latest_cid ? "" : "disabled"} onclick="viewConversation('${esc(s.latest_cid)}')">📄 Xem kết quả</button>
-          <button class="btn btn-primary btn-sm" onclick="runSidecarNow('${esc(s.id)}')">▶ Chạy ngay</button>
-        </div>
-      </div>`;
-    })
-    .join("");
+        <div class="muted">${secSc.length} Sidecar · ${secWin.length} Windows Task (Tổng: ${totalAuto})</div>
+        <button class="btn btn-ghost btn-sm" onclick="showView('${sec}')">Mở phân khu</button>
+      </div>`);
+  }
+
+  const kpiSc = document.getElementById("kpi-sidecars");
+  const kpiWin = document.getElementById("kpi-wintasks");
+  const homeList = document.getElementById("home-section-list");
+  if (kpiSc) kpiSc.textContent = String(sidecars.length);
+  if (kpiWin) kpiWin.textContent = String(winTasks.length);
+  if (homeList) homeList.innerHTML = homeRows.join("");
 }
 
 async function runSidecarNow(name) {
@@ -1103,12 +1232,12 @@ async function viewConversation(cid, silentRefresh = false) {
   try {
     const data = await apiFetch(`/api/conversations/${encodeURIComponent(cid)}`);
     state.reportModalData = data;
-    document.getElementById("report-modal-title").textContent = data.title || cid;
-    const stTag = data.status === "CASCADE_RUN_STATUS_RUNNING" ? "🟡 Đang chạy" : "🟢 Hoàn thành";
+    document.getElementById("report-modal-title").textContent = stripEmoji(data.title || cid);
+    const stTag = data.status === "CASCADE_RUN_STATUS_RUNNING" ? "Đang chạy" : "Hoàn thành";
     document.getElementById("report-modal-meta").textContent = `${stTag} · Cập nhật: ${data.last_modified_vn} · Steps: ${data.step_count}`;
 
     const md = data.final_report_markdown || data.agent_markdown || "";
-    state.lastModalMarkdown = `📊 [${data.title}]\n\n${md.slice(0, 3500)}`;
+    state.lastModalMarkdown = `[${stripEmoji(data.title)}]\n\n${stripEmoji(md).slice(0, 3500)}`;
 
     const filesBar = document.getElementById("report-files-bar");
     const mFiles = data.mentioned_files || [];
@@ -1118,7 +1247,7 @@ async function viewConversation(cid, silentRefresh = false) {
         .map(
           (f) => `
           <span class="file-chip" title="${esc(f.full_path)}">
-            📄 ${esc(f.name)}
+            ${esc(f.name)}
             ${IS_LOCAL ? `<button onclick="openReportFile('${esc(f.file_id)}')" title="Mở trên máy">Mở</button>` : ""}
             <a href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">Tải</a>
           </span>`
@@ -1180,7 +1309,7 @@ async function loadJobs() {
         <tr>
           <td>${esc(j.created_at)}</td>
           <td>${mBadge}</td>
-          <td><strong>${esc(j.title)}</strong><div class="muted">${esc(j.summary || j.error || "")}</div></td>
+          <td><strong>${esc(stripEmoji(j.title))}</strong><div class="muted">${esc(stripEmoji(j.summary || j.error || ""))}</div></td>
           <td>${sBadge}</td>
           <td class="row-gap">${cidBtn}${fileBtn}</td>
         </tr>`;
@@ -1198,51 +1327,74 @@ function debounceLoadReports() {
   state.reportDebounce = setTimeout(loadReports, 220);
 }
 
+function renderReportRowHtml(f, isPreview = false) {
+  const secKey = REPORT_SECTION[f.category] || "hethong";
+  const secLabel = SECTION_LABELS[secKey] || "Hệ thống";
+  const badgeCls =
+    secKey === "kinhdoanh" ? "badge-read" : secKey === "branding" ? "badge-running" : "badge-dry";
+  const badgeHtml = `<span class="badge ${badgeCls}">${esc(secLabel)} · ${esc(stripEmoji(f.source_label))}</span>`;
+  if (isPreview) {
+    return `<tr><td><strong>${esc(f.name)}</strong><div class="muted">${esc(f.folder_hint)}</div></td><td>${badgeHtml}</td><td>${esc(f.modified_vn)}</td><td><span class="muted">Local only</span></td></tr>`;
+  }
+  const openBtn = IS_LOCAL
+    ? `<button class="btn btn-ghost btn-sm" onclick="openReportFile('${esc(f.file_id)}')" title="Mở trực tiếp trên máy">Mở</button>`
+    : "";
+  return `
+    <tr>
+      <td>
+        <strong>${esc(f.name)}</strong>
+        <div class="muted">${esc(f.folder_hint)} · ${(f.size_bytes / 1024).toFixed(1)} KB</div>
+      </td>
+      <td>${badgeHtml}</td>
+      <td>${esc(f.modified_vn)}</td>
+      <td>
+        <div class="row-gap">
+          ${openBtn}
+          <a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">Tải</a>
+        </div>
+      </td>
+    </tr>`;
+}
+
+function renderHomeReports() {
+  const tb = document.getElementById("home-reports-tbody");
+  if (!tb) return;
+  const isPreview = !isConnectedMode();
+  const top = (state.reportsAll || []).slice(0, 6);
+  tb.innerHTML =
+    top.map((f) => renderReportRowHtml(f, isPreview)).join("") ||
+    "<tr><td colspan='4' class='muted'>Chưa có báo cáo nào.</td></tr>";
+}
+
 async function loadReports() {
   const cat = document.getElementById("reports-cat")?.value || "all";
   const q = document.getElementById("reports-search")?.value?.trim() || "";
   if (!isConnectedMode() && state.previewData) {
-    let files = state.previewData.reports || [];
-    if (cat !== "all") files = files.filter((x) => x.category === cat);
-    if (q) files = files.filter((x) => x.name.toLowerCase().includes(q.toLowerCase()) || x.source_label.toLowerCase().includes(q.toLowerCase()));
-    document.getElementById("reports-tbody").innerHTML = files
-      .map(
-        (f) => `<tr><td><strong>${esc(f.name)}</strong><div class="muted">${esc(f.folder_hint)}</div></td><td><span class="badge badge-read">${esc(f.source_label)}</span></td><td>${esc(f.modified_vn)}</td><td><span class="muted">Local only</span></td></tr>`
-      )
-      .join("");
+    const allFiles = state.previewData.reports || [];
+    state.reportsAll = allFiles;
+    renderHomeReports();
+    let files = allFiles;
+    if (cat !== "all") files = files.filter((x) => (REPORT_SECTION[x.category] || "hethong") === cat);
+    if (q) {
+      files = files.filter(
+        (x) => x.name.toLowerCase().includes(q.toLowerCase()) || x.source_label.toLowerCase().includes(q.toLowerCase())
+      );
+    }
+    document.getElementById("reports-tbody").innerHTML =
+      files.map((f) => renderReportRowHtml(f, true)).join("") ||
+      "<tr><td colspan='4' class='muted'>Chưa tìm thấy file báo cáo nào khớp bộ lọc.</td></tr>";
     return;
   }
   try {
-    const res = await apiFetch(`/api/reports?category=${encodeURIComponent(cat)}&q=${encodeURIComponent(q)}`);
-    const files = res.files || [];
-    const rows = files
-      .map((f) => {
-        const catBadge =
-          f.category === "cms_business"
-            ? `<span class="badge badge-read">${esc(f.source_label)}</span>`
-            : f.category === "ops_reminders"
-            ? `<span class="badge badge-dry">${esc(f.source_label)}</span>`
-            : `<span class="badge badge-running">${esc(f.source_label)}</span>`;
-        const openBtn = IS_LOCAL
-          ? `<button class="btn btn-ghost btn-sm" onclick="openReportFile('${esc(f.file_id)}')" title="Mở trực tiếp trên máy">📂 Mở</button>`
-          : "";
-        return `
-        <tr>
-          <td>
-            <strong>${esc(f.name)}</strong>
-            <div class="muted">${esc(f.folder_hint)} · ${(f.size_bytes / 1024).toFixed(1)} KB</div>
-          </td>
-          <td>${catBadge}</td>
-          <td>${esc(f.modified_vn)}</td>
-          <td>
-            <div class="row-gap">
-              ${openBtn}
-              <a class="btn btn-ghost btn-sm" href="${apiUrl(withTokenQuery(`/api/reports/file/${esc(f.file_id)}`))}" target="_blank" title="Tải về">⬇ Tải</a>
-            </div>
-          </td>
-        </tr>`;
-      })
-      .join("");
+    const res = await apiFetch(`/api/reports?category=all&q=${encodeURIComponent(q)}`);
+    const allFiles = res.files || [];
+    if (!q || !state.reportsAll.length) {
+      state.reportsAll = allFiles;
+      renderHomeReports();
+    }
+    const filtered =
+      cat === "all" ? allFiles : allFiles.filter((f) => (REPORT_SECTION[f.category] || "hethong") === cat);
+    const rows = filtered.map((f) => renderReportRowHtml(f, false)).join("");
     document.getElementById("reports-tbody").innerHTML =
       rows || "<tr><td colspan='4' class='muted'>Chưa tìm thấy file báo cáo nào khớp bộ lọc.</td></tr>";
   } catch (err) {
@@ -1353,10 +1505,53 @@ async function refreshAll() {
   await Promise.all([loadHealth(), loadAutomations(), loadJobs(), loadReports(), loadDownloads()]);
 }
 
+function showView(name, anchor) {
+  const viewName = VIEWS.includes(name) ? name : "home";
+  state.activeView = viewName;
+  for (const v of VIEWS) {
+    document.getElementById(`view-${v}`)?.classList.toggle("hidden", v !== viewName);
+  }
+  document.querySelectorAll(".sidebar .nav-item:not(.nav-sub)").forEach((el) => {
+    el.classList.toggle("active", el.dataset.view === viewName);
+  });
+  const titleEl = document.getElementById("page-title");
+  if (titleEl) titleEl.textContent = VIEW_TITLES[viewName] || "Tổng quan";
+  localStorage.setItem("erk_last_view", viewName);
+  if (!location.hash.includes("bridge=")) {
+    history.replaceState(null, "", `#/${viewName}`);
+  }
+  document.body.classList.remove("sidebar-open");
+  if (anchor) {
+    setTimeout(() => {
+      document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 30);
+  } else {
+    window.scrollTo({ top: 0, behavior: "auto" });
+  }
+}
+
+document.getElementById("sidebar")?.addEventListener("click", (ev) => {
+  const item = ev.target.closest(".nav-item[data-view]");
+  if (!item) return;
+  ev.preventDefault();
+  showView(item.dataset.view, item.dataset.anchor || "");
+});
+
+document.getElementById("btn-menu")?.addEventListener("click", () => {
+  document.body.classList.toggle("sidebar-open");
+});
+
 document.getElementById("btn-refresh-all").addEventListener("click", () => {
   refreshAll();
   toast("Đã làm mới dữ liệu");
 });
+
+(function initView() {
+  const hashView = (location.hash || "").replace(/^#\/?/, "").trim();
+  const savedView = localStorage.getItem("erk_last_view") || "";
+  const initialView = VIEWS.includes(hashView) ? hashView : VIEWS.includes(savedView) ? savedView : "home";
+  showView(initialView);
+})();
 
 refreshAll();
 if (isConnectedMode()) {
