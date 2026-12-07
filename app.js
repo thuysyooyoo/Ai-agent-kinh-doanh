@@ -53,6 +53,10 @@ const state = {
   reportView: "final",
   pendingConfirm: null,
   eventSource: null,
+  sseConnected: false,
+  sseFallbackTimer: null,
+  pollTimer: null,
+  lastFingerprint: null,
   sseDebounce: null,
   reportDebounce: null,
   previewData: null,
@@ -347,8 +351,53 @@ async function loadHealth() {
   }
 }
 
+function stopRealtimeTimers() {
+  if (state.sseFallbackTimer) {
+    clearTimeout(state.sseFallbackTimer);
+    state.sseFallbackTimer = null;
+  }
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
+  }
+}
+
+function scheduleRealtimeRefresh() {
+  clearTimeout(state.sseDebounce);
+  state.sseDebounce = setTimeout(() => {
+    loadAutomations();
+    loadJobs();
+    loadReports();
+    loadHealth();
+    if (state.reportModalData?.conversation_id) {
+      viewConversation(state.reportModalData.conversation_id, true);
+    }
+  }, 550);
+}
+
+async function pollFingerprintOnce() {
+  if (!isConnectedMode()) return;
+  try {
+    const d = await apiFetch("/api/fingerprint");
+    const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
+    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`);
+    if (state.lastFingerprint !== null && d.fingerprint !== state.lastFingerprint) {
+      scheduleRealtimeRefresh();
+    }
+    state.lastFingerprint = d.fingerprint ?? null;
+  } catch (_) {}
+}
+
+function startRealtimePollFallback() {
+  if (state.pollTimer || !isConnectedMode()) return;
+  pollFingerprintOnce();
+  state.pollTimer = setInterval(pollFingerprintOnce, 5000);
+}
+
 function connectRealtimeSSE() {
   if (!isConnectedMode()) return;
+  stopRealtimeTimers();
+  state.sseConnected = false;
   if (state.eventSource) {
     try {
       state.eventSource.close();
@@ -357,31 +406,52 @@ function connectRealtimeSSE() {
   const es = new EventSource(apiUrl(withTokenQuery("/api/events")));
   state.eventSource = es;
 
-  es.addEventListener("connected", (ev) => {
+  es.onopen = () => {
+    if (!state.sseConnected) {
+      setPill("pill-sse", "ok", `Realtime: <strong>Live</strong>`);
+    }
+  };
+
+  const handleAliveEvent = (ev, pulse = false) => {
+    state.sseConnected = true;
+    stopRealtimeTimers();
     const d = JSON.parse(ev.data || "{}");
     const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
-    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`);
+    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`, pulse);
+  };
+
+  es.addEventListener("connected", (ev) => {
+    handleAliveEvent(ev, false);
+  });
+
+  es.addEventListener("ping", (ev) => {
+    handleAliveEvent(ev, false);
   });
 
   es.addEventListener("antigravity_update", (ev) => {
-    const d = JSON.parse(ev.data || "{}");
-    const runTxt = d.running_count > 0 ? ` (${d.running_count} đang chạy)` : "";
-    setPill("pill-sse", "ok", `Realtime: <strong>Live${esc(runTxt)}</strong>`, true);
-
-    clearTimeout(state.sseDebounce);
-    state.sseDebounce = setTimeout(() => {
-      loadAutomations();
-      loadJobs();
-      loadReports();
-      loadHealth();
-      if (state.reportModalData?.conversation_id) {
-        viewConversation(state.reportModalData.conversation_id, true);
-      }
-    }, 550);
+    handleAliveEvent(ev, true);
+    scheduleRealtimeRefresh();
   });
 
+  state.sseFallbackTimer = setTimeout(() => {
+    if (!state.sseConnected && isConnectedMode()) {
+      startRealtimePollFallback();
+    }
+  }, 7000);
+
   es.onerror = () => {
+    state.sseConnected = false;
+    if (state.pollTimer) {
+      return;
+    }
     setPill("pill-sse", "warn", `Realtime: <strong>Đang nối lại...</strong>`);
+    if (!state.sseFallbackTimer) {
+      state.sseFallbackTimer = setTimeout(() => {
+        if (!state.sseConnected && isConnectedMode()) {
+          startRealtimePollFallback();
+        }
+      }, 7000);
+    }
   };
 }
 
@@ -1233,6 +1303,9 @@ async function saveAndConnectBridge() {
 async function disconnectBridge() {
   localStorage.removeItem(BRIDGE_URL_KEY);
   localStorage.removeItem(BRIDGE_TOKEN_KEY);
+  stopRealtimeTimers();
+  state.sseConnected = false;
+  state.lastFingerprint = null;
   if (state.eventSource) {
     try {
       state.eventSource.close();
