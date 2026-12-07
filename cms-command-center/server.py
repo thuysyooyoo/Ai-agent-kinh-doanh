@@ -833,7 +833,7 @@ async def api_report_file_download(request: Request):
 async def api_report_file_open(request: Request):
     if not _is_direct_local_request(request):
         return JSONResponse(
-            {"ok": False, "error": "Không thể mở cửa sổ file từ xa qua Tunnel. Vui lòng dùng nút ⬇ Tải."},
+            {"ok": False, "error": "Không thể mở cửa sổ file từ xa qua Tunnel. Vui lòng dùng nút Tải."},
             status_code=403,
         )
     fid = str(request.path_params.get("file_id") or "").strip()
