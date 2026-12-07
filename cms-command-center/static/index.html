@@ -211,7 +211,7 @@
               <div class="action-card read-card">
                 <div class="card-top">
                   <span class="badge badge-read">CHỈ ĐỌC</span>
-                  <span class="engine-tag">Antigravity</span>
+                  <span class="engine-tag">Python trực tiếp</span>
                 </div>
                 <h3>Tổng hợp LN Debit &amp; % Tỷ suất LN/DT</h3>
                 <p>Chỉ tính trên nguồn <strong>Debit chuẩn</strong> (không lấy Dashboard), tính tổng Doanh thu, Lợi nhuận &amp; <code>% Tỷ suất LN/DT</code>.</p>
@@ -219,7 +219,10 @@
                   <label>Năm <input type="number" id="in-ytd-year" value="2026" /></label>
                   <label>Đến tháng <input type="number" id="in-ytd-month" value="12" min="1" max="12" /></label>
                 </div>
-                <button class="btn btn-primary btn-block" onclick="runReadAction('profit-vip-ytd')">Chạy qua Antigravity</button>
+                <div class="card-inputs">
+                  <label class="checkbox-lbl"><input type="checkbox" id="in-ytd-refresh" /> Tải mới toàn bộ từ CMS (bỏ cache)</label>
+                </div>
+                <button class="btn btn-primary btn-block" onclick="runReadAction('profit-vip-ytd')">Tổng hợp LN Debit</button>
               </div>
             </div>
           </div>
@@ -248,7 +251,7 @@
               <div class="action-card read-card">
                 <div class="card-top">
                   <span class="badge badge-read">CHỈ ĐỌC</span>
-                  <span class="engine-tag">Antigravity</span>
+                  <span class="engine-tag">Python trực tiếp</span>
                 </div>
                 <h3>Customer Awards 2026 (4 hạng mục)</h3>
                 <p>Bảng xếp hạng tổng, Top tuần, Khách hoàn thành nhiệm vụ chặng theo tháng &amp; Đơn hoàn thành đặt từ 01/10/2026.</p>
@@ -275,14 +278,15 @@
                   <div id="aw-box-month" class="hidden">
                     <label>Tháng kiểm tra (MM/YYYY) <input type="text" id="in-awards-month" placeholder="12/2026" /></label>
                   </div>
+                  <label class="checkbox-lbl"><input type="checkbox" id="in-awards-refresh" /> Tải mới dữ liệu hôm nay từ CMS</label>
                 </div>
-                <button class="btn btn-primary btn-block" onclick="runReadAction('customer-awards')">Chạy qua Antigravity</button>
+                <button class="btn btn-primary btn-block" onclick="runReadAction('customer-awards')">Chạy tổng hợp</button>
               </div>
 
               <div class="action-card write-card">
                 <div class="card-top">
                   <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
-                  <span class="engine-tag">Antigravity VIP</span>
+                  <span class="engine-tag">Python VIP</span>
                 </div>
                 <h3>Nâng hạng gói VIP+1 hàng loạt</h3>
                 <p>Quét VIP thực tế của từng KH trong file CSV, lọc gói trùng/bù ngày và tách riêng <code>ELITE -> ELITE+</code> nhập tay.</p>
@@ -466,7 +470,7 @@
               <div class="action-card write-card">
                 <div class="card-top">
                   <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
-                  <span class="engine-tag">Antigravity Kho</span>
+                  <span class="engine-tag">Python Kho</span>
                 </div>
                 <h3>Đồng bộ ổ DONE OneDrive -&gt; TT 16 &amp; 10</h3>
                 <p>Chuyển đơn ở kho (xe 1 tờ khai) sang <code>16. Đã trả hàng</code>; đơn chưa vào kho sang <code>10. Khách nhận hàng</code>; cảnh báo DEBIT=0đ.</p>
@@ -480,7 +484,7 @@
               <div class="action-card write-card">
                 <div class="card-top">
                   <span class="badge badge-write">GHI CMS · 2 BƯỚC</span>
-                  <span class="engine-tag">Antigravity Kho</span>
+                  <span class="engine-tag">Python Kho</span>
                 </div>
                 <h3>Dọn TT 9 (Cửa khẩu nhập) quá ETA -&gt; 16</h3>
                 <p>Quét toàn bộ kiện ở trạng thái 9 có ETA trước hôm nay (loại trừ xe ghép nhiều tờ khai), tạo phiếu giao và chuyển sang 16.</p>
@@ -687,7 +691,7 @@
       <div class="modal-body report-scroll" id="confirm-write-body"></div>
       <div class="modal-foot">
         <button class="btn btn-ghost" onclick="closeModal('modal-confirm-write')">Hủy bỏ</button>
-        <button class="btn btn-danger" id="btn-confirm-execute">Xác nhận GHI THẬT qua Antigravity</button>
+        <button class="btn btn-danger" id="btn-confirm-execute">Xác nhận GHI THẬT (Python)</button>
       </div>
     </div>
   </div>
@@ -717,6 +721,6 @@
 
   <div class="toast-container" id="toast-container"></div>
 
-  <script src="/static/app.js?v=20261207c"></script>
+  <script src="/static/app.js?v=20261207e"></script>
 </body>
 </html>
