@@ -686,3 +686,50 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* PHASE 2: KINH DOANH FORMS & QUOTE TABLE */
+.card-inputs.three-col { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.card-inputs.four-col { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.kd-toolbar-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.quote-items-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+.quote-items-table th, .quote-items-table td { padding: 6px; border: 1px solid var(--border); background: #ffffff; }
+.quote-items-table th { background: #f1f5f9; font-weight: 600; color: #334155; font-size: 11.5px; }
+.quote-items-table input, .quote-items-table select {
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-family: inherit;
+}
+.copy-quote-box {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 12px;
+  font-family: Consolas, "Segoe UI", monospace;
+  font-size: 12.5px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+  margin-top: 10px;
+}
+.integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.integration-box {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 12px 14px;
+  background: var(--surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+@media (max-width: 900px) {
+  .card-inputs.three-col, .card-inputs.four-col, .integrations-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -29,6 +29,7 @@ if str(BASE_DIR) not in sys.path:
 from services import antigravity_service as agy_svc
 from services import cms_service as cms_svc
 from services import job_store
+from services import kinhdoanh_actions as kd_act
 from services import python_actions as py_act
 
 VN_TZ = timezone(timedelta(hours=7))
@@ -163,6 +164,23 @@ async def api_health(request: Request):
         }
 
     data = await asyncio.to_thread(_gather)
+    return JSONResponse(data)
+
+
+async def api_integrations_status(request: Request):
+    force = str(request.query_params.get("force") or "").strip().lower() in ("1", "true", "yes")
+
+    def _check():
+        outlook = kd_act.check_outlook_status()
+        notebooklm = kd_act.check_notebooklm_status(force=force)
+        return {
+            "ok": True,
+            "outlook": outlook,
+            "notebooklm": notebooklm,
+            "checked_at": datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S"),
+        }
+
+    data = await asyncio.to_thread(_check)
     return JSONResponse(data)
 
 
@@ -680,6 +698,77 @@ async def api_run_action(request: Request):
                 return JSONResponse({"ok": False, "error": job.get("error"), "job": job}, status_code=409)
             return JSONResponse({"ok": True, "async": True, "engine": "python", "mode": "execute", "job": job})
 
+    # --- 10. READ: Báo giá nhanh LCL / FCL (Direct Python) ---
+    if action_id == "quick-quote":
+        q_type = str(body.get("quote_type") or "LCL").strip().upper()
+        job = job_store.create_job(
+            action_id=action_id,
+            title=f"Báo giá nhanh ({q_type})",
+            mode="READ",
+            engine="python",
+            params=body,
+        )
+        try:
+            res = await asyncio.to_thread(kd_act.run_quick_quote, body)
+            updated = job_store.update_job(job["job_id"], status="DONE", summary=res.get("summary") or "Đã tính báo giá.", result=res)
+            return JSONResponse({"ok": True, "engine": "python", "job": updated, "result": res})
+        except Exception as exc:
+            updated = job_store.update_job(job["job_id"], status="ERROR", error=str(exc))
+            return JSONResponse({"ok": False, "error": str(exc), "job": updated}, status_code=400)
+
+    # --- 11. READ: Lọc mail tiềm năng Outlook Classic (Direct Python COM) ---
+    if action_id == "outlook-leads":
+        acc = str(body.get("account") or "thuyn@erktransport.com").strip()
+        o_mode = "all" if str(body.get("mode") or "weekly").strip().lower() == "all" else "weekly"
+        days = max(1, min(365, int(body.get("days") or 7)))
+        merge_excel = bool(body.get("merge_excel", True))
+        label = "Toàn bộ Inbox" if o_mode == "all" else f"{days} ngày gần nhất"
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Lọc mail tiềm năng Outlook ({acc} · {label})",
+            mode="READ",
+            params={"account": acc, "mode": o_mode, "days": days, "merge_excel": merge_excel},
+            worker_fn=lambda prog, a=acc, m=o_mode, d=days, me=merge_excel: kd_act.run_outlook_leads(
+                account=a, mode=m, days=d, merge_excel=me, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 12. READ: Tra cứu chính sách XNK & Mã HS (Python nội bộ / NotebookLM) ---
+    if action_id == "xnk-lookup":
+        x_mode = "notebooklm" if str(body.get("mode") or "local").strip().lower() == "notebooklm" else "local"
+        q_txt = str(body.get("question") or body.get("query") or body.get("hs_code") or "").strip()
+        if not q_txt:
+            return JSONResponse({"ok": False, "error": "Vui lòng nhập Tên hàng hóa, Mã HS hoặc Câu hỏi tra cứu."}, status_code=400)
+        title = (
+            f"Tra cứu NotebookLM: {q_txt[:48]}"
+            if x_mode == "notebooklm"
+            else f"Tra cứu Chính sách XNK nội bộ: {q_txt[:48]}"
+        )
+        job = _launch_python_job(
+            action_id=action_id,
+            title=title,
+            mode="READ",
+            params=body,
+            worker_fn=lambda prog, p=body: kd_act.run_xnk_lookup(p, on_progress=prog),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 13. READ: Pre-Doc Check CMS (Đơn đã chốt thông tin chưa vào TK/Lô/Xe) ---
+    if action_id == "pre-doc-check":
+        scope = "before_export" if str(body.get("scope") or "").strip().lower() == "before_export" else "china_pending"
+        inc_car = bool(body.get("include_has_car_no_file", False))
+        job = _launch_python_job(
+            action_id=action_id,
+            title="Pre-Doc Check CMS (Đơn đã chốt chưa vào tờ khai/lô/xe)",
+            mode="READ",
+            params={"scope": scope, "include_has_car_no_file": inc_car},
+            worker_fn=lambda prog, sc=scope, ic=inc_car: kd_act.run_pre_doc_check(
+                scope=sc, include_has_car_no_file=ic, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
     return JSONResponse({"ok": False, "error": f"Không hỗ trợ action '{action_id}'."}, status_code=404)
 
 
@@ -996,6 +1085,7 @@ async def api_send_telegram(request: Request):
 routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
+    Route("/api/integrations/status", api_integrations_status, methods=["GET"]),
     Route("/api/bridge-info", api_bridge_info, methods=["GET"]),
     Route("/api/fingerprint", api_fingerprint, methods=["GET"]),
     Route("/api/events", api_events, methods=["GET"]),
