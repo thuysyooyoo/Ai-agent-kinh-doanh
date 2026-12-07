@@ -32,6 +32,7 @@ from services import job_store
 from services import kinhdoanh_actions as kd_act
 from services import marketing_actions as mkt_act
 from services import python_actions as py_act
+from services import quantri_actions as qt_act
 
 VN_TZ = timezone(timedelta(hours=7))
 STATIC_DIR = BASE_DIR / "static"
@@ -894,14 +895,15 @@ async def api_run_action(request: Request):
         to_date = str(body.get("to_date") or "").strip() or now_vn.strftime("%d/%m/%Y")
         channel = str(body.get("channel") or "ALL").strip() or "ALL"
         sale = str(body.get("sale") or "").strip()
+        pkd = str(body.get("pkd") or "ALL").strip() or "ALL"
         force_refresh = bool(body.get("force_refresh", False))
         job = _launch_python_job(
             action_id=action_id,
             title=f"Phễu contact L0 -> L1 ({from_date} - {to_date})",
             mode="READ",
-            params={"from_date": from_date, "to_date": to_date, "channel": channel, "sale": sale, "force_refresh": force_refresh},
-            worker_fn=lambda prog, fd=from_date, td=to_date, ch=channel, sl=sale, fr=force_refresh: mkt_act.run_marketing_funnel(
-                from_date=fd, to_date=td, channel_filter=ch, sale_filter=sl, force_refresh=fr, on_progress=prog
+            params={"from_date": from_date, "to_date": to_date, "channel": channel, "sale": sale, "pkd": pkd, "force_refresh": force_refresh},
+            worker_fn=lambda prog, fd=from_date, td=to_date, ch=channel, sl=sale, p=pkd, fr=force_refresh: mkt_act.run_marketing_funnel(
+                from_date=fd, to_date=td, channel_filter=ch, sale_filter=sl, pkd_filter=p, force_refresh=fr, on_progress=prog
             ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
@@ -912,14 +914,15 @@ async def api_run_action(request: Request):
         from_date = str(body.get("from_date") or "").strip() or (now_vn - timedelta(days=90)).strftime("%d/%m/%Y")
         to_date = str(body.get("to_date") or "").strip() or now_vn.strftime("%d/%m/%Y")
         min_l0 = max(1, int(body.get("min_l0") or 1))
+        pkd = str(body.get("pkd") or "ALL").strip() or "ALL"
         force_refresh = bool(body.get("force_refresh", False))
         job = _launch_python_job(
             action_id=action_id,
             title=f"Xếp hạng Sale chốt từ L0 ({from_date} - {to_date})",
             mode="READ",
-            params={"from_date": from_date, "to_date": to_date, "min_l0": min_l0, "force_refresh": force_refresh},
-            worker_fn=lambda prog, fd=from_date, td=to_date, ml=min_l0, fr=force_refresh: mkt_act.run_marketing_sale_ranking(
-                from_date=fd, to_date=td, min_l0=ml, force_refresh=fr, on_progress=prog
+            params={"from_date": from_date, "to_date": to_date, "min_l0": min_l0, "pkd": pkd, "force_refresh": force_refresh},
+            worker_fn=lambda prog, fd=from_date, td=to_date, ml=min_l0, p=pkd, fr=force_refresh: mkt_act.run_marketing_sale_ranking(
+                from_date=fd, to_date=td, min_l0=ml, pkd_filter=p, force_refresh=fr, on_progress=prog
             ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
@@ -937,6 +940,42 @@ async def api_run_action(request: Request):
             params={"month": month, "year": year, "force_refresh": force_refresh},
             worker_fn=lambda prog, m=month, y=year, fr=force_refresh: mkt_act.run_marketing_p3(
                 month=m, year=y, force_refresh=fr, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 19. READ (Chặng 4): Nhân sự & Đánh giá P3 PKD ---
+    if action_id == "quantri-p3-pkd":
+        now_vn = datetime.now(VN_TZ)
+        month = max(1, min(12, int(body.get("month") or 11)))
+        year = max(2024, min(2030, int(body.get("year") or now_vn.year)))
+        pkd = str(body.get("pkd") or "ALL").strip() or "ALL"
+        force_refresh = bool(body.get("force_refresh", False))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Nhân sự & Đánh giá P3 PKD [{pkd}] (T{month:02d}/{year})",
+            mode="READ",
+            params={"month": month, "year": year, "pkd": pkd, "force_refresh": force_refresh},
+            worker_fn=lambda prog, m=month, y=year, p=pkd, fr=force_refresh: qt_act.run_quantri_p3_pkd(
+                month=m, year=y, pkd_filter=p, force_refresh=fr, on_progress=prog
+            ),
+        )
+        return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
+
+    # --- 20. READ (Chặng 4): Báo cáo năm format v22 & Xuất Excel đa sheet ---
+    if action_id == "quantri-report-v22":
+        now_vn = datetime.now(VN_TZ)
+        year = max(2024, min(2030, int(body.get("year") or now_vn.year)))
+        to_month = max(1, min(12, int(body.get("to_month") or 11)))
+        pkd = str(body.get("pkd") or "ALL").strip() or "ALL"
+        force_refresh = bool(body.get("force_refresh", False))
+        job = _launch_python_job(
+            action_id=action_id,
+            title=f"Báo cáo năm format v22 [{pkd}] (T01-T{to_month:02d}/{year})",
+            mode="READ",
+            params={"year": year, "to_month": to_month, "pkd": pkd, "force_refresh": force_refresh},
+            worker_fn=lambda prog, y=year, tm=to_month, p=pkd, fr=force_refresh: qt_act.run_quantri_report_v22(
+                year=y, to_month=tm, pkd_filter=p, force_refresh=fr, on_progress=prog
             ),
         )
         return JSONResponse({"ok": True, "async": True, "engine": "python", "job": job})
@@ -1254,6 +1293,35 @@ async def api_send_telegram(request: Request):
     return JSONResponse(res, status_code=200 if res.get("ok") else 500)
 
 
+async def api_library_list(request: Request):
+    q = str(request.query_params.get("q") or "").strip()
+    cat = str(request.query_params.get("category") or "ALL").strip() or "ALL"
+    data = await asyncio.to_thread(qt_act.list_pkd_library, q, cat)
+    return JSONResponse(data)
+
+
+async def api_library_read(request: Request):
+    doc_id = str(request.path_params.get("doc_id") or "").strip()
+    data = await asyncio.to_thread(qt_act.read_pkd_library_doc, doc_id)
+    return JSONResponse(data, status_code=200 if data.get("ok") else 404)
+
+
+async def api_library_download(request: Request):
+    doc_id = str(request.path_params.get("doc_id") or "").strip()
+    resolved = await asyncio.to_thread(qt_act.resolve_pkd_library_path, doc_id)
+    if not resolved:
+        return JSONResponse({"ok": False, "error": "Không tìm thấy tài liệu."}, status_code=404)
+    fp, _entry = resolved
+    return FileResponse(
+        path=str(fp),
+        filename=fp.name,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Encoding": "identity",
+        },
+    )
+
+
 routes = [
     Route("/", index_page, methods=["GET"]),
     Route("/api/health", api_health, methods=["GET"]),
@@ -1269,6 +1337,9 @@ routes = [
     Route("/api/events", api_events, methods=["GET"]),
     Route("/api/cms/cookie", api_set_cookie, methods=["POST"]),
     Route("/api/actions/{action_id}", api_run_action, methods=["POST"]),
+    Route("/api/library/list", api_library_list, methods=["GET"]),
+    Route("/api/library/read/{doc_id}", api_library_read, methods=["GET"]),
+    Route("/api/library/download/{doc_id}", api_library_download, methods=["GET"]),
     Route("/api/automations", api_automations, methods=["GET"]),
     Route("/api/automations/sidecar/{name}/run", api_run_sidecar_now, methods=["POST"]),
     Route("/api/automations/wintask/run", api_run_wintask_now, methods=["POST"]),

@@ -78,6 +78,60 @@ _CMS_BIZ_LOCK = threading.Lock()
 _CMS_BIZ_CACHE: Dict[Tuple[int, int], Dict[str, Any]] = {}
 _CMS_BIZ_TTL_SEC = 180.0
 
+_OFFICE_MAP_LOCK = threading.Lock()
+_OFFICE_MAP_CACHE: Dict[str, Any] = {"ts": 0.0, "data": {}}
+_OFFICE_MAP_TTL_SEC = 600.0
+
+
+def _normalize_pkd_label(office_name: str) -> str:
+    low = (office_name or "").strip().lower()
+    if not low:
+        return "Khác"
+    if re.search(r"(kinh\s*doanh|pkd)[\s\-_]*0?1\b", low):
+        return "PKD 1"
+    if re.search(r"(kinh\s*doanh|pkd)[\s\-_]*0?2\b", low):
+        return "PKD 2"
+    if re.search(r"(kinh\s*doanh|pkd)[\s\-_]*0?3\b", low):
+        return "PKD 3"
+    return "Khác"
+
+
+def get_cms_user_office_map(force_refresh: bool = False) -> Dict[str, str]:
+    """Return lowercase fullName -> PKD label ('PKD 1' | 'PKD 2' | 'PKD 3' | 'Khác')."""
+    if not force_refresh:
+        with _OFFICE_MAP_LOCK:
+            if _OFFICE_MAP_CACHE["data"] and (time.time() - _OFFICE_MAP_CACHE["ts"] < _OFFICE_MAP_TTL_SEC):
+                return dict(_OFFICE_MAP_CACHE["data"])
+
+    mapping: Dict[str, str] = {}
+    default_flags: Dict[str, bool] = {}
+    try:
+        client = _get_cms_client()
+        resp = client.session.get(f"{client.base_url}/customer/viewcustomer", timeout=25)
+        if resp.status_code == 200 and resp.text:
+            m = re.search(r"listUser\s*=\s*(\[\{.*?\}\]);", resp.text, flags=re.S)
+            if m:
+                users = json.loads(m.group(1))
+                for u in users:
+                    if not isinstance(u, dict):
+                        continue
+                    fname = _strip_emoji(u.get("fullName") or "").strip().lower()
+                    if not fname:
+                        continue
+                    pkd = _normalize_pkd_label(str(u.get("officeName") or ""))
+                    is_def = bool(u.get("isDefault"))
+                    if fname not in mapping or (is_def and not default_flags.get(fname, False)):
+                        mapping[fname] = pkd
+                        default_flags[fname] = is_def
+    except Exception:
+        pass
+
+    if mapping:
+        with _OFFICE_MAP_LOCK:
+            _OFFICE_MAP_CACHE["ts"] = time.time()
+            _OFFICE_MAP_CACHE["data"] = dict(mapping)
+    return mapping
+
 _EMOJI_RE = re.compile(
     "[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0000FE00-\U0000FE0F\u200d]+",
     flags=re.UNICODE,
@@ -1162,11 +1216,21 @@ def run_marketing_channels(
 # 2. PHEU CONTACT L0 -> L1
 # ---------------------------------------------------------------------------
 
+def _match_pkd_filter(sale_pkd: str, pkd_filter: str) -> bool:
+    pf = (pkd_filter or "ALL").strip()
+    if not pf or pf.upper() == "ALL":
+        return True
+    if pf == "Khác":
+        return sale_pkd in ("Khác", "Chưa rõ PKD")
+    return sale_pkd.upper() == pf.upper()
+
+
 def run_marketing_funnel(
     from_date: str = "",
     to_date: str = "",
     channel_filter: str = "ALL",
     sale_filter: str = "",
+    pkd_filter: str = "ALL",
     force_refresh: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -1176,9 +1240,11 @@ def run_marketing_funnel(
 
     dataset = _fetch_l0_l1_dataset(fd, td, force_refresh=force_refresh, on_progress=on_progress)
     all_contacts = dataset["contacts"]
+    office_map = get_cms_user_office_map(force_refresh=force_refresh)
 
     ch_clean = (channel_filter or "ALL").strip()
     sale_q = (sale_filter or "").strip().lower()
+    pkd_clean = (pkd_filter or "ALL").strip() or "ALL"
 
     filtered: List[Dict[str, Any]] = []
     for c in all_contacts:
@@ -1186,7 +1252,12 @@ def run_marketing_funnel(
             continue
         if sale_q and sale_q not in c["sale_name"].lower():
             continue
-        filtered.append(c)
+        sale_pkd = office_map.get(c["sale_name"].strip().lower(), "Chưa rõ PKD")
+        if not _match_pkd_filter(sale_pkd, pkd_clean):
+            continue
+        c_copy = dict(c)
+        c_copy["sale_pkd"] = sale_pkd
+        filtered.append(c_copy)
 
     total_l0 = len(filtered)
     l1_list = [c for c in filtered if c["is_l1"]]
@@ -1242,13 +1313,13 @@ def run_marketing_funnel(
         w = csv.writer(f)
         w.writerow([
             "STT", "Raw_ID", "Ma_KH", "Ten_Khach_Hang", "SDT", "Kenh", "Nguon_Chi_Tiet",
-            "Sale_Phu_Trach", "MKT_Tao", "Ngay_L0", "Da_Chuyen_L1", "Ngay_L1",
+            "Sale_Phu_Trach", "PKD", "MKT_Tao", "Ngay_L0", "Da_Chuyen_L1", "Ngay_L1",
             "So_Ngay_Chuyen_L0_L1", "So_Gio_Chuyen", "Trang_Thai_CMS", "So_Don_L2",
         ])
         for idx, c in enumerate(sorted_contacts, 1):
             w.writerow([
                 idx, c["raw_id"], c["customer_code"] or "-", c["full_name"], c["phone"],
-                c["channel"], c["source_name"], c["sale_name"], c["mkt_name"], c["l0_date"],
+                c["channel"], c["source_name"], c["sale_name"], c.get("sale_pkd", "-"), c["mkt_name"], c["l0_date"],
                 "Đã L1" if c["is_l1"] else "Chưa L1", c["l1_date"],
                 c["days_to_l1"] if c["days_to_l1"] is not None else "-",
                 c["hours_to_l1"] if c["hours_to_l1"] is not None else "-",
@@ -1256,8 +1327,9 @@ def run_marketing_funnel(
             ])
 
     avg_txt = f"{avg_days} ngày" if avg_days is not None else "-"
+    pkd_tag = f" [{pkd_clean}]" if pkd_clean.upper() != "ALL" else ""
     summary = (
-        f"Phễu L0 -> L1 ({dataset['from_date']} - {dataset['to_date']}): "
+        f"Phễu L0 -> L1{pkd_tag} ({dataset['from_date']} - {dataset['to_date']}): "
         f"{total_l0} contact L0 -> {total_l1} chuyển L1 ({conv_l0_l1}%) | "
         f"TB chuyển đổi: {avg_txt} | Đã có đơn L2: {total_l2}"
     )
@@ -1267,6 +1339,7 @@ def run_marketing_funnel(
         "to_date": dataset["to_date"],
         "channel_filter": ch_clean,
         "sale_filter": sale_filter,
+        "pkd_filter": pkd_clean,
         "total_l0": total_l0,
         "total_l1": total_l1,
         "total_l2": total_l2,
@@ -1293,6 +1366,7 @@ def run_marketing_sale_ranking(
     from_date: str = "",
     to_date: str = "",
     min_l0: int = 1,
+    pkd_filter: str = "ALL",
     force_refresh: bool = False,
     on_progress: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
@@ -1300,9 +1374,14 @@ def run_marketing_sale_ranking(
     fd = from_date.strip() or (now_vn - timedelta(days=90)).strftime("%d/%m/%Y")
     td = to_date.strip() or now_vn.strftime("%d/%m/%Y")
     min_l0_clean = max(1, int(min_l0 or 1))
+    pkd_clean = (pkd_filter or "ALL").strip() or "ALL"
 
     dataset = _fetch_l0_l1_dataset(fd, td, force_refresh=force_refresh, on_progress=on_progress)
-    contacts = dataset["contacts"]
+    office_map = get_cms_user_office_map(force_refresh=force_refresh)
+    contacts = [
+        c for c in dataset["contacts"]
+        if _match_pkd_filter(office_map.get(c["sale_name"].strip().lower(), "Chưa rõ PKD"), pkd_clean)
+    ]
 
     groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for c in contacts:
@@ -1315,6 +1394,7 @@ def run_marketing_sale_ranking(
         l0_count = len(items)
         if sale_name != "Chưa phân Sale" and l0_count < min_l0_clean:
             continue
+        sale_pkd = office_map.get(sale_name.strip().lower(), "Chưa rõ PKD")
         l1_items = [x for x in items if x["is_l1"]]
         l2_items = [x for x in items if x["is_l2"]]
         l1_count = len(l1_items)
@@ -1332,6 +1412,7 @@ def run_marketing_sale_ranking(
 
         row = {
             "sale_name": sale_name,
+            "sale_pkd": sale_pkd,
             "l0_count": l0_count,
             "l1_count": l1_count,
             "l2_count": l2_count,
@@ -1386,13 +1467,13 @@ def run_marketing_sale_ranking(
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow([
-            "Hang", "Nhan_Vien_Sale", "L0_Nhan", "Chot_L1", "Ty_Le_Chot_L0_L1_Pct",
+            "Hang", "Nhan_Vien_Sale", "PKD", "L0_Nhan", "Chot_L1", "Ty_Le_Chot_L0_L1_Pct",
             "TB_Ngay_Chot_L1", "Trung_Vi_Ngay", "Nhanh_Nhat_Ngay", "Len_Don_L2",
             "Ty_Le_L0_L2_Pct", "Tong_Don", "Kenh_Chinh", "Ma_KH_L1",
         ])
         for r in rows:
             w.writerow([
-                r["rank"], r["sale_name"], r["l0_count"], r["l1_count"], r["conv_l0_l1_pct"],
+                r["rank"], r["sale_name"], r.get("sale_pkd", "-"), r["l0_count"], r["l1_count"], r["conv_l0_l1_pct"],
                 r["avg_days_to_l1"] if r["avg_days_to_l1"] is not None else "-",
                 r["median_days_to_l1"] if r["median_days_to_l1"] is not None else "-",
                 r["fastest_days_to_l1"] if r["fastest_days_to_l1"] is not None else "-",
@@ -1404,8 +1485,9 @@ def run_marketing_sale_ranking(
         if best_sale
         else "Chưa có Sale chốt L1 trong kỳ"
     )
+    pkd_tag = f" [{pkd_clean}]" if pkd_clean.upper() != "ALL" else ""
     summary = (
-        f"Xếp hạng Sale từ L0 ({dataset['from_date']} - {dataset['to_date']}): "
+        f"Xếp hạng Sale từ L0{pkd_tag} ({dataset['from_date']} - {dataset['to_date']}): "
         f"{best_txt} | Toàn đội: {total_l1}/{total_l0} L0 ({overall_conv}%)"
     )
 
@@ -1413,6 +1495,7 @@ def run_marketing_sale_ranking(
         "from_date": dataset["from_date"],
         "to_date": dataset["to_date"],
         "min_l0": min_l0_clean,
+        "pkd_filter": pkd_clean,
         "total_l0": total_l0,
         "total_l1": total_l1,
         "overall_conv_pct": overall_conv,
@@ -1489,12 +1572,14 @@ def _parse_dslo_rows(fp: Path) -> Dict[str, Any]:
     wb = openpyxl.load_workbook(fp, data_only=True, read_only=True)
     ws = wb.active
     comp_rev = 0.0
+    comp_vip = 0.0
     comp_orders = 0
     comp_custs: set[str] = set()
     first_comp_custs: set[str] = set()
     rev_by_comp_cust: Dict[str, float] = defaultdict(float)
 
     mkt_rev = 0.0
+    mkt_vip = 0.0
     mkt_orders = 0
     mkt_custs: set[str] = set()
     first_mkt_custs: set[str] = set()
@@ -1510,22 +1595,25 @@ def _parse_dslo_rows(fp: Path) -> Dict[str, Any]:
             if not ccode:
                 continue
             mkt_owner = _strip_emoji(r[3] or "")
-            rev_vip = _safe_float(r[11], 0.0)
+            vip_rev = _safe_float(r[11], 0.0)
+            profit = _safe_float(r[12], 0.0)
             is_first = ocode.endswith("-1")
 
-            comp_rev += rev_vip
+            comp_rev += profit
+            comp_vip += vip_rev
             comp_orders += 1
             comp_custs.add(ccode)
-            rev_by_comp_cust[ccode] += rev_vip
+            rev_by_comp_cust[ccode] += profit
             if is_first:
                 first_comp_custs.add(ccode)
 
             if mkt_owner:
-                mkt_rev += rev_vip
+                mkt_rev += profit
+                mkt_vip += vip_rev
                 mkt_orders += 1
                 mkt_custs.add(ccode)
-                rev_by_mkt_cust[ccode] += rev_vip
-                mkt_staff_rev[mkt_owner] += rev_vip
+                rev_by_mkt_cust[ccode] += profit
+                mkt_staff_rev[mkt_owner] += profit
                 if is_first:
                     first_mkt_custs.add(ccode)
     finally:
@@ -1535,11 +1623,13 @@ def _parse_dslo_rows(fp: Path) -> Dict[str, Any]:
     mkt_new_rev = sum(rev_by_mkt_cust[c] for c in first_mkt_custs)
     return {
         "company_revenue_vnd": round(comp_rev),
+        "company_vip_revenue_vnd": round(comp_vip),
         "company_orders": comp_orders,
         "company_custs": comp_custs,
         "company_new_cust_count": len(first_comp_custs),
         "company_new_cust_rev_vnd": round(comp_new_rev),
         "mkt_revenue_vnd": round(mkt_rev),
+        "mkt_vip_revenue_vnd": round(mkt_vip),
         "mkt_orders": mkt_orders,
         "mkt_custs": mkt_custs,
         "mkt_new_cust_count": len(first_mkt_custs),
@@ -1572,11 +1662,13 @@ def _fetch_cms_monthly_business_metrics(
     fp_curr = _load_or_fetch_dslo_month(month, year, erk_mod, hist_rev, force_refresh=force_refresh)
     curr_stats = _parse_dslo_rows(fp_curr) if fp_curr else {
         "company_revenue_vnd": 0,
+        "company_vip_revenue_vnd": 0,
         "company_orders": 0,
         "company_custs": set(),
         "company_new_cust_count": 0,
         "company_new_cust_rev_vnd": 0,
         "mkt_revenue_vnd": 0,
+        "mkt_vip_revenue_vnd": 0,
         "mkt_orders": 0,
         "mkt_custs": set(),
         "mkt_new_cust_count": 0,
@@ -1632,12 +1724,14 @@ def _fetch_cms_monthly_business_metrics(
 
     res = {
         "company_revenue_vnd": curr_stats["company_revenue_vnd"],
+        "company_vip_revenue_vnd": curr_stats.get("company_vip_revenue_vnd", 0),
         "company_orders": curr_stats["company_orders"],
         "company_active_customers": len(curr_stats["company_custs"]),
         "company_new_cust_db": cms_db_new_cust,
         "company_new_cust_first_order": curr_stats["company_new_cust_count"],
         "company_new_cust_rev_vnd": curr_stats["company_new_cust_rev_vnd"],
         "mkt_revenue_vnd": curr_stats["mkt_revenue_vnd"],
+        "mkt_vip_revenue_vnd": curr_stats.get("mkt_vip_revenue_vnd", 0),
         "mkt_orders": curr_stats["mkt_orders"],
         "mkt_active_customers": len(curr_stats["mkt_custs"]),
         "mkt_new_cust_first_order": curr_stats["mkt_new_cust_count"],
@@ -1846,11 +1940,11 @@ def _auto_score_staff_p3(
     l0_cnt = int(cms_biz["l0_count"])
     l0_l1_pct = float(cms_biz["l0_l1_pct"])
 
-    # 1. Doanh số từ Marketing (Team KPI)
+    # 1. Doanh số (= Lợi nhuận) từ Marketing (Team KPI)
     if tgt_mkt_rev > 0:
         if mkt_rev < tgt_mkt_rev:
             items.append({
-                "rule": "Doanh thu bộ phận Marketing < DT mục tiêu/tháng",
+                "rule": "Doanh số (= Lợi nhuận) bộ phận Marketing < Mục tiêu/tháng",
                 "actual": f"{mkt_rev:,.0f} đ",
                 "target": f"{tgt_mkt_rev:,.0f} đ",
                 "pts": -5.0,
@@ -1858,7 +1952,7 @@ def _auto_score_staff_p3(
             })
         elif mkt_rev >= 1.5 * tgt_mkt_rev:
             items.append({
-                "rule": "Doanh số từ Marketing vượt >= 150% target tháng",
+                "rule": "Doanh số (= Lợi nhuận) từ Marketing vượt >= 150% target tháng",
                 "actual": f"{mkt_rev:,.0f} đ",
                 "target": f"{1.5 * tgt_mkt_rev:,.0f} đ",
                 "pts": 5.0,
@@ -1866,18 +1960,18 @@ def _auto_score_staff_p3(
             })
         else:
             items.append({
-                "rule": "Doanh thu bộ phận Marketing >= DT mục tiêu/tháng",
+                "rule": "Doanh số (= Lợi nhuận) bộ phận Marketing >= Mục tiêu/tháng",
                 "actual": f"{mkt_rev:,.0f} đ",
                 "target": f"{tgt_mkt_rev:,.0f} đ",
                 "pts": 0.0,
                 "status": "Đạt",
             })
 
-    # 2. Doanh số KH mới từ Marketing
+    # 2. Doanh số (= Lợi nhuận) KH mới từ Marketing
     if tgt_new_mkt_rev > 0:
         if new_mkt_rev < tgt_new_mkt_rev:
             items.append({
-                "rule": "Doanh số KH mới từ Marketing < yêu cầu/tháng",
+                "rule": "Doanh số (= Lợi nhuận) KH mới từ Marketing < yêu cầu/tháng",
                 "actual": f"{new_mkt_rev:,.0f} đ",
                 "target": f"{tgt_new_mkt_rev:,.0f} đ",
                 "pts": -5.0,
@@ -1885,7 +1979,7 @@ def _auto_score_staff_p3(
             })
         else:
             items.append({
-                "rule": "Doanh số KH mới từ Marketing đạt yêu cầu/tháng",
+                "rule": "Doanh số (= Lợi nhuận) KH mới từ Marketing đạt yêu cầu/tháng",
                 "actual": f"{new_mkt_rev:,.0f} đ",
                 "target": f"{tgt_new_mkt_rev:,.0f} đ",
                 "pts": 0.0,
@@ -2102,16 +2196,16 @@ def run_marketing_p3(
 
     live_metrics = [
         {
-            "metric": "Doanh số toàn Công ty trong tháng",
-            "source": "CMS ExportDbOrderProfit (VIP)",
+            "metric": "Doanh số (= Lợi nhuận) toàn Công ty trong tháng",
+            "source": "CMS ExportDbOrderProfit (Cột Lợi nhuận)",
             "actual_display": f"{cms_biz['company_revenue_vnd']:,.0f} đ ({cms_biz['company_orders']:,} đơn)",
             "target_display": "Đối chiếu toàn cty",
             "status": "Thực tế CMS",
-            "note": f"{cms_biz['company_active_customers']} KH phát sinh đơn hoàn thành",
+            "note": f"{cms_biz['company_active_customers']} KH phát sinh đơn | DT tính VIP tham khảo: {cms_biz.get('company_vip_revenue_vnd', 0):,.0f} đ",
         },
         {
-            "metric": "Doanh số từ Marketing trong tháng",
-            "source": "CMS (Cột Marketing có gắn tên)",
+            "metric": "Doanh số (= Lợi nhuận) từ Marketing trong tháng",
+            "source": "CMS (Cột Lợi nhuận, có gắn Marketing)",
             "actual_display": f"{cms_biz['mkt_revenue_vnd']:,.0f} đ ({cms_biz['mkt_orders']} đơn)",
             "target_display": f"{targets['target_mkt_revenue']:,.0f} đ",
             "status": _status_vs(cms_biz["mkt_revenue_vnd"], targets["target_mkt_revenue"]),
@@ -2134,12 +2228,12 @@ def run_marketing_p3(
             "note": "Đơn hoàn thành mã xxx-1 có nhân sự Marketing",
         },
         {
-            "metric": "Doanh số của KH mới tạo ra trong tháng (Toàn cty / MKT)",
-            "source": "CMS ExportDbOrderProfit (Đơn KH -1)",
+            "metric": "Doanh số (= Lợi nhuận) KH mới tạo ra trong tháng (Toàn cty / MKT)",
+            "source": "CMS ExportDbOrderProfit (Đơn KH -1, Cột Lợi nhuận)",
             "actual_display": f"MKT: {cms_biz['mkt_new_cust_rev_vnd']:,.0f} đ | Toàn cty: {cms_biz['company_new_cust_rev_vnd']:,.0f} đ",
             "target_display": f"MKT >= {targets['target_new_mkt_revenue']:,.0f} đ",
             "status": _status_vs(cms_biz["mkt_new_cust_rev_vnd"], targets["target_new_mkt_revenue"]),
-            "note": "Tổng Doanh thu VIP từ các KH có đơn đầu tiên (-1) trong tháng",
+            "note": "Tổng Lợi nhuận thực tế từ các KH có đơn đầu tiên (-1) trong tháng",
         },
         {
             "metric": "Tỷ lệ giữ chân Khách hàng (vs tháng trước)",
@@ -2317,7 +2411,7 @@ def run_marketing_p3(
     summary = (
         f"P3 Tự động T{m_sel:02d}/{y_sel}: "
         + " | ".join(parts)
-        + f" || DS Cty: {cms_biz['company_revenue_vnd']:,.0f} đ | DS MKT: {cms_biz['mkt_revenue_vnd']:,.0f} đ | L0->L1: {cms_biz['l1_count']}/{cms_biz['l0_count']} ({cms_biz['l0_l1_pct']}%)"
+        + f" || LN Cty: {cms_biz['company_revenue_vnd']:,.0f} đ | LN MKT: {cms_biz['mkt_revenue_vnd']:,.0f} đ | L0->L1: {cms_biz['l1_count']}/{cms_biz['l0_count']} ({cms_biz['l0_l1_pct']}%)"
     )
 
     return {
